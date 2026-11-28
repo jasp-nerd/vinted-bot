@@ -30,6 +30,13 @@ from vinted_bot.deliver.render import KINDS, view
 from vinted_bot.vinted.models import Item
 
 SAMPLE_PHOTO = "https://vinted-bot.jaspnerd.dev/assets/demo/straight-leg-jeans.jpg"
+# Front, back and detail, like a real listing: with one photo the "All photos" look and
+# Discord's gallery have nothing to show, and a test of them looks broken.
+SAMPLE_PHOTOS = (
+    SAMPLE_PHOTO,
+    "https://vinted-bot.jaspnerd.dev/assets/demo/straight-leg-jeans-2.jpg",
+    "https://vinted-bot.jaspnerd.dev/assets/demo/straight-leg-jeans-3.jpg",
+)
 SAMPLE_ITEM_ID = 1_000_000_001
 
 # The sample's words in each language the alert labels speak: "(test alert)", the
@@ -98,7 +105,7 @@ def sample_notification(
         total_price=Decimal("23.80"),
         currency=_CURRENCY_BY_TLD.get(tld, "EUR"),
         photo_url=SAMPLE_PHOTO,
-        photo_urls=(SAMPLE_PHOTO,),
+        photo_urls=SAMPLE_PHOTOS,
         seller_login="sample-seller",
         seller_rating=0.98,
         seller_feedback_count=213,

@@ -19,6 +19,7 @@ from vinted_bot import managed, telemetry
 from vinted_bot.botctl.telegram_bot import create_pairing
 from vinted_bot.db.repo import Destination
 from vinted_bot.deliver import send_test
+from vinted_bot.deliver.dispatcher import awaiting_pairing
 from vinted_bot.engine.validation import InvalidInputError
 from vinted_bot.log import get_logger
 from vinted_bot.web import core, data, destinations, sample_alert
@@ -196,14 +197,31 @@ async def add_destination(request: Request) -> Response:
     form = await request.form()
     kind = str(form.get("kind") or "")
     try:
-        name, config = destinations.build(kind, form)
-        destinations.check(kind, config, context.http)
+        if kind == "telegram":
+            destination_id = await _keep_paired_chat(context, form)
+        else:
+            name, config = destinations.build(kind, form)
+            destinations.check(kind, config, context.http)
+            destination_id = await context.repo.add_destination(kind=kind, name=name, config=config)
     except InvalidInputError as exc:
         return JSONResponse({"ok": False, "field": exc.field, "error": exc.message}, 400)
-    destination_id = await context.repo.add_destination(kind=kind, name=name, config=config)
     if _wants_json(request):
         return JSONResponse({"ok": True, "id": destination_id})
     return RedirectResponse(core.url("alerts"), status_code=303)
+
+
+async def _keep_paired_chat(context: core.WebContext, form: Any) -> int:
+    """A Telegram place exists from "Connect my chat" on; saving it gives it its name.
+
+    Without a typed name it keeps the one it got from the chat.
+    """
+    raw_id = str(form.get("telegram_id") or "")
+    destination = await context.repo.get_destination(int(raw_id)) if raw_id.isdigit() else None
+    if destination is None or destination.kind != "telegram" or awaiting_pairing(destination):
+        raise InvalidInputError("telegram", "Connect your chat first with the button above.")
+    if name := str(form.get("name") or "").strip()[: destinations.MAX_NAME]:
+        await context.repo.rename_destination(destination.id, name)
+    return destination.id
 
 
 async def _destination(request: Request, destination_id: int) -> Destination:
@@ -220,11 +238,14 @@ async def set_options(request: Request, destination_id: int) -> Response:
     destination = await _destination(request, destination_id)
     form = await request.form()
     try:
+        name = destinations.place_name(form)
         config = destinations.options(destination.kind, form, destination.config)
         destinations.check(destination.kind, config, context.http)
     except InvalidInputError as exc:
         return JSONResponse({"ok": False, "field": exc.field, "error": exc.message}, 400)
     await context.repo.update_destination_config(destination_id, config)
+    if name is not None and name != destination.name:
+        await context.repo.rename_destination(destination_id, name)
     notify = bool(form.get("notify_status"))
     if notify != destination.notify_status:
         await context.repo.set_notify_status(destination_id, notify)
@@ -312,15 +333,23 @@ async def start_pairing(request: Request) -> JSONResponse:
         )
     if await token_rejected(context):
         return JSONResponse({"error": rejected_token_message(context)}, status_code=400)
-    destination_id, code = await create_pairing(context.repo, "Telegram")
+    destination_id, code = await create_pairing(context.repo, None)
     bot = await bot_username(context)
     return JSONResponse(
         {
             "id": destination_id,
             "code": code,
-            "command": f"/start {code}",
+            # Naming the bot is what gets the command through in a group with other bots
+            # in it: Telegram only hands a bare /start to the bot that spoke last.
+            "command": f"/start@{bot} {code}" if bot else f"/start {code}",
             "bot": bot,
             "link": f"https://t.me/{bot}?start={code}" if bot else None,
+            # Telegram's own "pick a group" sheet: it adds the bot and sends the code.
+            "group_link": f"https://t.me/{bot}?startgroup={code}" if bot else None,
+            # And "pick a channel": the bot joins as an admin that may post, nothing more.
+            "channel_link": f"https://t.me/{bot}?startchannel&admin=post_messages+delete_messages"
+            if bot
+            else None,
         }
     )
 

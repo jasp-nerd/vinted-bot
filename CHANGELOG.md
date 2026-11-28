@@ -6,6 +6,25 @@ becomes the text of its GitHub release, so write it for the people running the a
 
 ## [Unreleased]
 
+### Fixed
+
+- **Telegram places can be told apart**
+  ([#39](https://github.com/jasp-nerd/vinted-bot/issues/39)). The name typed when adding
+  one is kept, a place left unnamed is named after its chat, and each says which chat it
+  is: "Private chat: Anna", "Group: Family group, topic Sneakers". A place added earlier
+  gets its chat's name the next time vinted-bot starts, and every place can be renamed
+  under its Options.
+- A Telegram group keeps getting alerts after Telegram turns it into a supergroup (it does
+  that when a group gets topics or a public link), instead of every alert being refused.
+- "Send a test" on a place set to All photos shows a slideshow. The test listing had a
+  single photo, so the test looked like that look did nothing.
+
+### Added
+
+- **Add to a group** and **Add to a channel** buttons when connecting Telegram, and
+  channels can be connected at all. The code to send names the bot, so it reaches it in a
+  group that has other bots in it.
+
 ## [2.4.0] - 2026-11-26
 
 vinted-bot is easier to get back to and to keep up to date: an icon opens the dashboard,

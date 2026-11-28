@@ -931,6 +931,8 @@ async function mark(card, value) {
       const r = await post(f.dataset.autosave, new FormData(f));
       $$("[data-error-for]", f).forEach((p) => { p.hidden = true; });
       const sample = $("details[data-sample][open]", f); if (r.ok && sample) loadSample(sample);
+      const nm = $("[name=name]", f), title = nm && document.getElementById(f.closest("[aria-labelledby]").getAttribute("aria-labelledby"));
+      if (r.ok && title) title.textContent = nm.value.trim();
       if (r.ok) toast("Saved", { ok: true });
       else {
         const p = $(`[data-error-for="${r.field}"]`, f);
@@ -970,10 +972,6 @@ async function mark(card, value) {
     clearAddErrors();
     const err = $("[data-add-error]", addForm);
     const data = new FormData(addForm);
-    if (data.get("kind") === "telegram") {
-      if (!data.get("telegram_id")) { err.hidden = false; err.textContent = "Connect your chat first with the button above."; return; }
-      location.reload(); return;
-    }
     const btn = $("button[type=submit]", addForm);
     await busy(btn, async () => {
       const r = await post("/destinations", data);
@@ -1036,7 +1034,9 @@ async function mark(card, value) {
     const r = await post("/destinations/telegram/pair");
     if (r.error) return toast(r.error, { bad: true, ms: 9000 });
     $("[data-pair-command]", wrap).textContent = r.command;
-    const link = $("[data-pair-link]", wrap); if (r.link) { link.href = r.link; link.hidden = false; }
+    [["[data-pair-link]", r.link], ["[data-pair-group]", r.group_link], ["[data-pair-channel]", r.channel_link]].forEach(([sel, href]) => {
+      const a = $(sel, wrap); if (a && href) { a.href = href; a.hidden = false; }
+    });
     const qrWrap = $("[data-pair-qr-wrap]", wrap);
     if (qrWrap && r.link) { const box = $("[data-pair-qr]", qrWrap); box.dataset.qr = r.link; drawQr(box); qrWrap.hidden = false; }
     $("[data-pair-id]", wrap).value = r.id;

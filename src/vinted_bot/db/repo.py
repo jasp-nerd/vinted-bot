@@ -1128,6 +1128,11 @@ class Repo:
             (json.dumps(config), destination_id),
         )
 
+    async def rename_destination(self, destination_id: int, name: str) -> None:
+        await self._db.execute(
+            "UPDATE destinations SET name = ? WHERE id = ?", (name, destination_id)
+        )
+
     async def deactivate_destination(self, destination_id: int, reason: str) -> None:
         """Stop sending to a destination for good.
 

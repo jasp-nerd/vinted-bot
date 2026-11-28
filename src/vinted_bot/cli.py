@@ -191,7 +191,9 @@ def build_parser() -> argparse.ArgumentParser:
         "pair-telegram",
         help="Print a link that connects a Telegram chat without hunting for its chat id.",
     )
-    pair.add_argument("--name", default="Telegram", help="What to call the destination.")
+    pair.add_argument(
+        "--name", default=None, help="What to call it. Without one it is named after the chat."
+    )
     pair.add_argument("--bot-username", default="", help="Your bot's @username, without the @.")
 
     sub.add_parser(
@@ -559,13 +561,16 @@ async def _cmd_pair_telegram(settings: Settings, args: argparse.Namespace) -> in
         _, code = await create_pairing(repo, args.name)
 
     username = args.bot_username.lstrip("@")
-    print("Open this link in Telegram, in the chat or group you want alerts in:\n")
-    if username:
-        print(f"  https://t.me/{username}?start={code}\n")
-    else:
-        print(f"  https://t.me/<your bot's username>?start={code}\n")
-        print("Pass --bot-username to have that filled in for you.\n")
-    print("The app must be running for the link to work. It expires in 30 minutes.")
+    bot = username or "<your bot's username>"
+    print("For alerts in a private chat with your bot, open this link in Telegram:\n")
+    print(f"  https://t.me/{bot}?start={code}\n")
+    print("For a group, open this one instead and pick the group:\n")
+    print(f"  https://t.me/{bot}?startgroup={code}\n")
+    print("For a topic in a group, or a channel, add the bot there and send this in it:\n")
+    print(f"  /start@{username} {code}\n" if username else f"  /start {code}\n")
+    if not username:
+        print("Pass --bot-username to have the links filled in for you.\n")
+    print("The app must be running for this to work. It expires in 30 minutes.")
     return 0
 
 

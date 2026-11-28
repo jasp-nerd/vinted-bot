@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from decimal import Decimal
 from typing import Any
 
@@ -11,6 +12,7 @@ import pytest
 from tests.unit.sending import Recorder, bare, fast_bucket, notification, telegram_length
 from vinted_bot.deliver.base import SenderConfigError
 from vinted_bot.deliver.labels import MINUS
+from vinted_bot.deliver.preview import SAMPLE_PHOTOS, sample_notification
 from vinted_bot.deliver.telegram import TelegramSender
 
 OK = httpx.Response(200, json={"ok": True})
@@ -287,6 +289,66 @@ async def test_forum_topics_are_supported(key: str) -> None:
     await sender(recorder, chat_id="-100123", **{key: "42"}).send([notification(1)])
 
     assert recorder.payload()["message_thread_id"] == "42"
+
+
+UPGRADED = httpx.Response(
+    400,
+    json={
+        "ok": False,
+        "error_code": 400,
+        "description": "Bad Request: group chat was upgraded to a supergroup chat",
+        "parameters": {"migrate_to_chat_id": -1009876},
+    },
+)
+
+
+async def test_a_group_that_became_a_supergroup_still_gets_the_alert() -> None:
+    recorder = Recorder(UPGRADED)
+
+    result = await sender(recorder, chat_id="-555").send([notification(1)])
+
+    assert (result.delivered, recorder.payload(1)["chat_id"]) == ([1], "-1009876")
+
+
+async def test_a_group_that_became_a_supergroup_is_followed_from_then_on() -> None:
+    recorder = Recorder(UPGRADED)
+    telegram = sender(recorder, chat_id="-555")
+
+    await telegram.send([notification(1)])
+    await telegram.send([notification(2)])
+
+    assert recorder.payload(2)["chat_id"] == "-1009876"
+
+
+async def test_the_move_is_reported_so_it_can_be_kept() -> None:
+    moves: list[tuple[str, str]] = []
+
+    async def moved(old: str, new: str) -> None:
+        moves.append((old, new))
+
+    recorder = Recorder(UPGRADED)
+    telegram = TelegramSender(
+        {"chat_id": "-555"},
+        bot_token="t",
+        client=recorder.client(),
+        bucket=fast_bucket(),
+        on_chat_moved=moved,
+    )
+
+    await telegram.send([notification(1)])
+
+    assert moves == [("-555", "-1009876")]
+
+
+async def test_the_test_alert_has_photos_for_the_gallery() -> None:
+    """With one photo, "Send a test" on an All photos place showed nothing to swipe."""
+    recorder = Recorder()
+
+    await sender(recorder, style="gallery").send([sample_notification(deal=True)])
+
+    assert recorder.method() == "sendRichMessage"
+    sent = json.dumps(recorder.payload())
+    assert all(photo in sent for photo in SAMPLE_PHOTOS)
 
 
 async def test_an_unknown_style_is_a_configuration_error() -> None:

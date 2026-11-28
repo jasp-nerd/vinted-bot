@@ -237,13 +237,21 @@ sign-in page on the internet.
 
 ## Telegram never connects
 
-The bot cannot message you first — that is a Telegram rule, not a limitation here. Run
-`vinted-bot pair-telegram --bot-username yourbot`, then tap the link it prints, in the chat
-or group you want alerts in. The app must be running for the link to work, and the link
-expires after thirty minutes.
+The bot cannot message you first — that is a Telegram rule, not a limitation here. In the
+dashboard, Alerts, Add a place, Telegram, tap **Connect my chat**, then pick where alerts go:
 
-For a group, add the bot to the group first. For a forum topic, tap the link inside that
-topic.
+- **A chat with your bot:** Open Telegram and press Start.
+- **A group:** Add to a group, and pick the group. Telegram adds the bot and sends the code.
+- **A topic in a group:** add the bot to the group, then send the code shown, which starts
+  with `/start@yourbot`, inside that topic.
+- **A channel:** Add to a channel makes the bot an admin there that can post. Then post the
+  code shown in the channel. The bot removes that post once it has connected.
+
+`vinted-bot pair-telegram --bot-username yourbot` prints the same links and code. The app
+must be running for them to work, and they expire after thirty minutes.
+
+In a group with other bots in it, send the code with the bot's name in it, as shown.
+Telegram only passes a bare `/start` to the bot that spoke last.
 
 ## The update button didn't work
 

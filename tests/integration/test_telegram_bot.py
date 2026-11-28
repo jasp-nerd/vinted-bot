@@ -6,31 +6,34 @@ from __future__ import annotations
 import asyncio
 import time
 from collections.abc import AsyncGenerator, Callable
-from datetime import UTC, datetime
 from typing import Any
 
 import pytest
 from aiogram import Bot
 from aiogram.client.session.base import BaseSession
+from aiogram.exceptions import TelegramAPIError, TelegramBadRequest, TelegramMigrateToChat
 from aiogram.methods import (
     AnswerCallbackQuery,
+    DeleteMessage,
     EditMessageReplyMarkup,
     EditMessageText,
+    GetChat,
     GetMe,
     SendMessage,
 )
 from aiogram.methods.base import TelegramMethod, TelegramType
 from aiogram.types import (
+    AcceptedGiftTypes,
     CallbackQuery,
-    Chat,
+    ChatFullInfo,
     InlineKeyboardButton,
     InlineKeyboardMarkup,
     Message,
-    MessageEntity,
     Update,
     User,
 )
 
+from tests.conftest import telegram_message
 from vinted_bot import managed
 from vinted_bot.botctl.telegram_bot import (
     add_link_text,
@@ -39,14 +42,16 @@ from vinted_bot.botctl.telegram_bot import (
     build_dispatcher,
     chat_destination_ids,
     confirm_remove_text,
+    create_pairing,
     done_markup,
     keep_running,
     list_text,
+    refresh_chats,
     remove_prompt,
     set_paused_text,
 )
 from vinted_bot.config import Settings
-from vinted_bot.db.repo import Repo
+from vinted_bot.db.repo import Destination, Repo
 from vinted_bot.vinted.models import Item
 
 SEARCH_URL = "https://www.vinted.fr/catalog?search_text=nike%20air&price_to=40"
@@ -339,6 +344,8 @@ class RecordingSession(BaseSession):
     def __init__(self) -> None:
         super().__init__()
         self.calls: list[TelegramMethod[Any]] = []
+        # What getChat answers, by chat id; a chat missing here is one Telegram refuses.
+        self.chats: dict[str, ChatFullInfo | TelegramAPIError] = {}
 
     async def close(self) -> None:
         return None
@@ -353,11 +360,18 @@ class RecordingSession(BaseSession):
             return User(id=1, is_bot=True, first_name="vinted-bot", username="vinted_alerts_bot")
         self.calls.append(method)
         if isinstance(method, (SendMessage, EditMessageText)):
-            return _message(PAIRED_CHAT, str(method.text))
+            return telegram_message(PAIRED_CHAT, str(method.text))
         if isinstance(method, EditMessageReplyMarkup):
-            return _message(PAIRED_CHAT, "alert")
-        if isinstance(method, AnswerCallbackQuery):
+            return telegram_message(PAIRED_CHAT, "alert")
+        if isinstance(method, (AnswerCallbackQuery, DeleteMessage)):
             return True
+        if isinstance(method, GetChat):
+            answer = self.chats.get(str(method.chat_id))
+            if answer is None:
+                raise TelegramBadRequest(method=method, message="Bad Request: chat not found")
+            if isinstance(answer, TelegramAPIError):
+                raise answer
+            return answer
         raise AssertionError(f"unexpected call {type(method).__name__}")
 
     async def stream_content(
@@ -369,22 +383,6 @@ class RecordingSession(BaseSession):
         raise_for_status: bool = True,
     ) -> AsyncGenerator[bytes]:
         yield b""
-
-
-def _message(chat_id: int, text: str) -> Message:
-    command_length = len(text.split(maxsplit=1)[0]) if text.startswith("/") else 0
-    return Message(
-        message_id=1,
-        date=datetime.now(tz=UTC),
-        chat=Chat(id=chat_id, type="private"),
-        from_user=User(id=chat_id, is_bot=False, first_name="me"),
-        text=text,
-        entities=(
-            [MessageEntity(type="bot_command", offset=0, length=command_length)]
-            if command_length
-            else None
-        ),
-    )
 
 
 @pytest.fixture
@@ -404,7 +402,9 @@ async def test_a_paired_chat_gets_answers(repo: Repo, bot: Bot) -> None:
     await paired_chat(repo)
     dispatcher = build_dispatcher(repo)
 
-    await dispatcher.feed_update(bot, Update(update_id=1, message=_message(PAIRED_CHAT, "/list")))
+    await dispatcher.feed_update(
+        bot, Update(update_id=1, message=telegram_message(PAIRED_CHAT, "/list"))
+    )
 
     (reply,) = sent(bot)
     assert isinstance(reply, SendMessage) and "No searches yet" in reply.text
@@ -415,7 +415,7 @@ async def test_a_stranger_gets_silence(repo: Repo, bot: Bot) -> None:
     await a_search(repo)
     dispatcher = build_dispatcher(repo)
 
-    await dispatcher.feed_update(bot, Update(update_id=1, message=_message(999, "/list")))
+    await dispatcher.feed_update(bot, Update(update_id=1, message=telegram_message(999, "/list")))
 
     assert sent(bot) == []
 
@@ -425,7 +425,7 @@ async def test_a_stranger_cannot_pause_anything(repo: Repo, bot: Bot) -> None:
     dispatcher = build_dispatcher(repo)
 
     await dispatcher.feed_update(
-        bot, Update(update_id=1, message=_message(999, f"/pause {query_id}"))
+        bot, Update(update_id=1, message=telegram_message(999, f"/pause {query_id}"))
     )
 
     query = await repo.get_query(query_id)
@@ -435,9 +435,118 @@ async def test_a_stranger_cannot_pause_anything(repo: Repo, bot: Bot) -> None:
 async def test_anyone_can_still_start_pairing(repo: Repo, bot: Bot) -> None:
     dispatcher = build_dispatcher(repo)
 
-    await dispatcher.feed_update(bot, Update(update_id=1, message=_message(999, "/start")))
+    await dispatcher.feed_update(bot, Update(update_id=1, message=telegram_message(999, "/start")))
 
     assert len(sent(bot)) == 1
+
+
+def session(bot: Bot) -> RecordingSession:
+    assert isinstance(bot.session, RecordingSession)
+    return bot.session
+
+
+def full_chat(
+    chat_id: int, chat_type: str, first_name: str | None = None, last_name: str | None = None
+) -> ChatFullInfo:
+    return ChatFullInfo(
+        id=chat_id,
+        type=chat_type,
+        accent_color_id=0,
+        max_reaction_count=11,
+        accepted_gift_types=AcceptedGiftTypes(
+            unlimited_gifts=True,
+            limited_gifts=True,
+            unique_gifts=True,
+            premium_subscription=True,
+            gifts_from_channels=True,
+        ),
+        first_name=first_name,
+        last_name=last_name,
+    )
+
+
+async def only_destination(repo: Repo) -> Destination:
+    (destination,) = await repo.list_destinations()
+    return destination
+
+
+async def test_a_group_connects_with_the_bot_named_in_the_command(repo: Repo, bot: Bot) -> None:
+    """What the dashboard shows and Telegram's "add to a group" link sends. Naming the bot
+    is what gets the command past privacy mode when other bots are in the group."""
+    _, code = await create_pairing(repo, None)
+    group = telegram_message(
+        -100, f"/start@vinted_alerts_bot {code}", chat_type="supergroup", title="Family group"
+    )
+
+    await build_dispatcher(repo).feed_update(bot, Update(update_id=1, message=group))
+
+    destination = await only_destination(repo)
+    assert (destination.name, destination.config["chat_id"]) == ("Family group", "-100")
+
+
+async def test_a_channel_connects_without_posting_to_it(repo: Repo, bot: Bot) -> None:
+    _, code = await create_pairing(repo, None)
+    post = telegram_message(-200, f"/start {code}", chat_type="channel", title="Deals")
+
+    await build_dispatcher(repo).feed_update(bot, Update(update_id=1, channel_post=post))
+
+    destination = await only_destination(repo)
+    assert (destination.name, destination.config["chat_type"]) == ("Deals", "channel")
+    assert not [call for call in sent(bot) if isinstance(call, SendMessage)]
+
+
+async def test_a_group_upgraded_to_a_supergroup_moves_with_it(repo: Repo, bot: Bot) -> None:
+    await paired_chat(repo, -555)
+    notice = telegram_message(-555, "", chat_type="group", title="Family").model_copy(
+        update={"text": None, "migrate_to_chat_id": -1009876}
+    )
+
+    await build_dispatcher(repo).feed_update(bot, Update(update_id=1, message=notice))
+
+    assert (await only_destination(repo)).config["chat_id"] == "-1009876"
+    assert sent(bot) == [], "a service message gets no 'I did not catch that'"
+
+
+async def test_a_renamed_group_shows_its_new_name(repo: Repo, bot: Bot) -> None:
+    await paired_chat(repo, -555)
+    notice = telegram_message(-555, "", chat_type="group", title="Flips").model_copy(
+        update={"text": None, "new_chat_title": "Flips"}
+    )
+
+    await build_dispatcher(repo).feed_update(bot, Update(update_id=1, message=notice))
+
+    assert (await only_destination(repo)).config["chat_title"] == "Flips"
+
+
+async def test_starting_fills_in_the_names_of_chats_connected_earlier(repo: Repo, bot: Bot) -> None:
+    await paired_chat(repo, 42)
+    session(bot).chats["42"] = full_chat(42, "private", first_name="Stepan", last_name="M")
+
+    await refresh_chats(bot, repo)
+
+    config = (await only_destination(repo)).config
+    assert (config["chat_type"], config["chat_title"]) == ("private", "Stepan M")
+
+
+async def test_starting_follows_a_group_upgraded_while_the_bot_was_off(
+    repo: Repo, bot: Bot
+) -> None:
+    await paired_chat(repo, -555)
+    session(bot).chats["-555"] = TelegramMigrateToChat(
+        method=GetChat(chat_id=-555), message="upgraded", migrate_to_chat_id=-1009876
+    )
+
+    await refresh_chats(bot, repo)
+
+    assert (await only_destination(repo)).config["chat_id"] == "-1009876"
+
+
+async def test_starting_leaves_a_chat_telegram_will_not_describe(repo: Repo, bot: Bot) -> None:
+    await paired_chat(repo, 42)
+
+    await refresh_chats(bot, repo)
+
+    assert (await only_destination(repo)).config == {"chat_id": "42"}
 
 
 async def test_add_uses_the_configured_interval(repo: Repo, bot: Bot) -> None:
@@ -445,7 +554,7 @@ async def test_add_uses_the_configured_interval(repo: Repo, bot: Bot) -> None:
     dispatcher = build_dispatcher(repo, default_interval_s=300)
 
     await dispatcher.feed_update(
-        bot, Update(update_id=1, message=_message(PAIRED_CHAT, f"/add {SEARCH_URL}"))
+        bot, Update(update_id=1, message=telegram_message(PAIRED_CHAT, f"/add {SEARCH_URL}"))
     )
 
     (query,) = await repo.list_queries()
@@ -460,7 +569,7 @@ async def test_the_remove_button_deletes_and_replaces_the_question(repo: Repo, b
         id="1",
         from_user=User(id=PAIRED_CHAT, is_bot=False, first_name="me"),
         chat_instance="x",
-        message=_message(PAIRED_CHAT, "Remove “nike”?"),
+        message=telegram_message(PAIRED_CHAT, "Remove “nike”?"),
         data=f"remove:{query_id}",
     )
 
@@ -472,7 +581,7 @@ async def test_the_remove_button_deletes_and_replaces_the_question(repo: Repo, b
 
 def _alert(chat_id: int, query_id: int) -> Message:
     """A listing alert as the bot sent it, with its action buttons."""
-    return _message(chat_id, "alert").model_copy(
+    return telegram_message(chat_id, "alert").model_copy(
         update={
             "reply_markup": InlineKeyboardMarkup(
                 inline_keyboard=[
@@ -540,7 +649,7 @@ async def test_pasting_a_link_in_the_chat_watches_it(repo: Repo, bot: Bot) -> No
     dispatcher = build_dispatcher(repo)
 
     await dispatcher.feed_update(
-        bot, Update(update_id=1, message=_message(PAIRED_CHAT, f"this one {SEARCH_URL}"))
+        bot, Update(update_id=1, message=telegram_message(PAIRED_CHAT, f"this one {SEARCH_URL}"))
     )
 
     assert len(await repo.list_queries()) == 1
@@ -552,7 +661,10 @@ async def test_add_with_a_listing_link_follows_the_listing(repo: Repo, bot: Bot)
 
     await dispatcher.feed_update(
         bot,
-        Update(update_id=1, message=_message(PAIRED_CHAT, "/add https://www.vinted.fr/items/42")),
+        Update(
+            update_id=1,
+            message=telegram_message(PAIRED_CHAT, "/add https://www.vinted.fr/items/42"),
+        ),
     )
 
     assert [watch.target_id for watch in await repo.list_watches()] == [42]
