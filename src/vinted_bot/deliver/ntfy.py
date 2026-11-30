@@ -223,13 +223,18 @@ class NtfySender:
         delivered: list[int] = []
         for body, outbox_ids in self._pushes(batch):
             remaining = [n.outbox_id for n in batch if n.outbox_id not in delivered]
+            # Only this push is tried; the rest wait their turn without spending a try.
+            untried = [outbox_id for outbox_id in remaining if outbox_id not in outbox_ids]
 
             await self._bucket.acquire()
             try:
                 response = await self._client.post(self._server, json=body, headers=self._headers())
             except httpx.HTTPError as exc:
                 return SendResult(
-                    delivered=delivered, retry=remaining, error=f"could not reach ntfy: {exc}"
+                    delivered=delivered,
+                    retry=outbox_ids,
+                    held=untried,
+                    error=f"could not reach ntfy: {exc}",
                 )
 
             if response.is_success:
@@ -247,7 +252,8 @@ class NtfySender:
                 return self._too_many(response, delivered, remaining)
             return SendResult(
                 delivered=delivered,
-                retry=remaining,
+                retry=outbox_ids,
+                held=untried,
                 error=f"ntfy answered {response.status_code}",
             )
         return SendResult.ok(delivered)
@@ -269,7 +275,7 @@ class NtfySender:
             )
         return SendResult(
             delivered=delivered,
-            retry=remaining,
+            held=remaining,
             retry_after_s=60.0,
             error="ntfy asked to slow down",
         )

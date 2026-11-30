@@ -149,15 +149,23 @@ class SessionManager:
         async with self._lock(tld):
             await self._drop(tld)
 
-    async def rotate(self, tld: str, *, blocked: bool = False) -> Session:
+    async def rotate(self, tld: str) -> Session:
         """Replace a session outright, with a different browser persona.
 
-        When the old one was refused rather than merely old, its route is set aside too:
-        a new cookie down the same blocked path buys nothing. A replacement minted moments
-        ago is kept, as in `invalidate`.
+        The new one is made before a working one is let go: Vinted often turns the
+        homepage away while searches on an existing session carry on, and dropping that
+        session first turned a refused homepage into every search on the site failing. A
+        session already marked failed goes first, and a replacement minted moments ago is
+        kept, as in `invalidate`.
         """
-        await self.discard(tld, blocked=blocked)
-        return await self.get(tld)
+        async with self._lock(tld):
+            current = self._cache.get(tld)
+            if current is not None and current.failed:
+                await self._drop(tld)
+            elif current is not None and current.age_s() < _JUST_MINTED_S:
+                log.debug("session.already_replaced", tld=tld, age_s=current.age_s())
+                return current
+            return await self.bootstrap(tld)
 
     async def discard(self, tld: str, *, blocked: bool = False) -> None:
         """Drop a refused session without minting its replacement.

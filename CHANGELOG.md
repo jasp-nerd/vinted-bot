@@ -6,6 +6,27 @@ becomes the text of its GitHub release, so write it for the people running the a
 
 ## [Unreleased]
 
+### Changed
+
+- **A search is called stuck after an hour with nothing new, not ten minutes,** and
+  vinted-bot only says so instead of also starting a fresh Vinted session. Narrow searches
+  go ten minutes without a listing all the time, so most setups got the warning daily. Set
+  `VINTED_BOT_WATCHDOG_ACTION=rotate` for the old behaviour.
+
+### Fixed
+
+- **Busy Telegram and Discord setups no longer lose alerts to rate limits.** Being asked
+  to wait counted as a failed try, so a setup sending more than Telegram allows gave up on
+  alerts that only needed to wait their turn. They now wait, and expire if they wait too
+  long.
+- **A refused Vinted homepage no longer stops every search on that site.** When a search
+  went quiet, vinted-bot dropped the session all searches were using before it had a new
+  one, and tried again every two minutes while Vinted kept refusing. It now keeps the
+  working session until a new one is ready, and tries once.
+- Deleting a search while it was being checked logged a crash.
+- On Windows, a browser leaving the dashboard mid-page printed a long error that meant
+  nothing.
+
 ## [2.4.0] - 2026-11-26
 
 vinted-bot is easier to get back to and to keep up to date: an icon opens the dashboard,

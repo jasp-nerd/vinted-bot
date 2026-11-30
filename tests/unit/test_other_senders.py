@@ -159,7 +159,7 @@ async def test_ntfy_asking_to_slow_down_waits_a_minute() -> None:
 
     result = await ntfy(recorder).send([notification(1)])
 
-    assert (result.retry, result.retry_after_s, result.pause_until) == ([1], 60.0, None)
+    assert (result.held, result.retry_after_s, result.pause_until) == ([1], 60.0, None)
 
 
 async def test_ntfy_s_daily_limit_pauses_the_destination_until_midnight_utc() -> None:

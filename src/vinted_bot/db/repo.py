@@ -1644,15 +1644,17 @@ class Repo:
             [(now, outbox_id) for outbox_id in outbox_ids],
         )
 
-    async def mark_retry(self, outbox_ids: list[int], *, delay_s: float, error: str) -> None:
-        """Put notifications back in the queue after a failure."""
+    async def mark_retry(
+        self, outbox_ids: list[int], *, delay_s: float, error: str, attempted: bool = True
+    ) -> None:
+        """Put notifications back in the queue, counting a try only if one was made."""
         if not outbox_ids:
             return
         next_attempt = int(time.time() + delay_s)
         await self._db.execute_many(
-            "UPDATE outbox SET status = 'pending', attempts = attempts + 1, "
+            "UPDATE outbox SET status = 'pending', attempts = attempts + ?, "
             "next_attempt_at = ?, lease_expires_at = NULL, last_error = ? WHERE id = ?",
-            [(next_attempt, error[:500], outbox_id) for outbox_id in outbox_ids],
+            [(int(attempted), next_attempt, error[:500], outbox_id) for outbox_id in outbox_ids],
         )
 
     async def mark_failed(self, outbox_ids: list[int], error: str) -> None:

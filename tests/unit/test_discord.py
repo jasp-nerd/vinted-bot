@@ -629,7 +629,7 @@ async def test_rate_limiting_asks_for_the_wait_discord_specified() -> None:
 
     result = await sender(recorder).send([notification(1)])
 
-    assert (result.retry, result.retry_after_s, result.pause_all_for_s) == ([1], 3.5, None)
+    assert (result.held, result.retry_after_s, result.pause_all_for_s) == ([1], 3.5, None)
 
 
 async def test_a_global_rate_limit_pauses_every_destination() -> None:

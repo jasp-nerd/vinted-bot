@@ -16,6 +16,7 @@ from vinted_bot.engine import health
 from vinted_bot.engine.watchdog import Watchdog
 from vinted_bot.vinted.models import Item
 from vinted_bot.vinted.session import SessionManager
+from vinted_bot.vinted.transport import Response
 
 
 async def add_search(repo: Repo, name: str, tld: str = "fr") -> int:
@@ -61,7 +62,7 @@ async def test_a_frozen_search_is_spotted_when_its_neighbours_keep_moving(
     healthy = await add_search(repo, "healthy")
     now = int(time.time())
 
-    await set_state(db, stuck, last_success_at=now, stale_cycles=15, newest_raw_ts=now - 9000)
+    await set_state(db, stuck, last_success_at=now, stale_cycles=90, newest_raw_ts=now - 9000)
     await set_state(db, healthy, last_success_at=now, stale_cycles=0, newest_raw_ts=now - 30)
 
     watchdog, announcements = make_watchdog(repo, db, transport, settings)
@@ -131,7 +132,7 @@ async def test_the_same_search_is_only_reported_once(
     stuck = await add_search(repo, "stuck")
     healthy = await add_search(repo, "healthy")
     now = int(time.time())
-    await set_state(db, stuck, last_success_at=now, stale_cycles=15, newest_raw_ts=now - 9000)
+    await set_state(db, stuck, last_success_at=now, stale_cycles=90, newest_raw_ts=now - 9000)
     await set_state(db, healthy, last_success_at=now, stale_cycles=0, newest_raw_ts=now - 30)
 
     watchdog, announcements = make_watchdog(repo, db, transport, settings)
@@ -148,13 +149,35 @@ async def test_being_stale_starts_a_new_session(
     stuck = await add_search(repo, "stuck")
     healthy = await add_search(repo, "healthy")
     now = int(time.time())
-    await set_state(db, stuck, last_success_at=now, stale_cycles=15, newest_raw_ts=now - 9000)
+    await set_state(db, stuck, last_success_at=now, stale_cycles=90, newest_raw_ts=now - 9000)
     await set_state(db, healthy, last_success_at=now, stale_cycles=0, newest_raw_ts=now - 30)
 
-    watchdog, _ = make_watchdog(repo, db, transport, settings)
+    rotating = settings.model_copy(update={"watchdog_action": "rotate"})
+    watchdog, _ = make_watchdog(repo, db, transport, rotating)
     await watchdog.check()
 
     assert any("/api/v2/" not in request["url"] for request in transport.requests)
+
+
+async def test_a_refused_homepage_is_tried_once_per_quiet_spell(
+    repo: Repo, db: Database, transport: ScriptedTransport, settings: Settings
+) -> None:
+    stuck = await add_search(repo, "stuck")
+    healthy = await add_search(repo, "healthy")
+    now = int(time.time())
+    await set_state(db, stuck, last_success_at=now, stale_cycles=90, newest_raw_ts=now - 9000)
+    await set_state(db, healthy, last_success_at=now, stale_cycles=0, newest_raw_ts=now - 30)
+    for _ in range(3):
+        transport.queue_root(Response(status_code=403, text="", headers={}, cookies={}))
+
+    rotating = settings.model_copy(update={"watchdog_action": "rotate"})
+    watchdog, announcements = make_watchdog(repo, db, transport, rotating)
+    for _ in range(3):
+        await watchdog.check()
+
+    assert len(transport.requests) == 1, "one homepage load, not one every pass"
+    assert len(announcements) == 1
+    assert "Started a fresh session" not in announcements[0]
 
 
 # --- Health reporting ---------------------------------------------------------------
@@ -274,21 +297,35 @@ async def test_a_search_failing_since_it_was_added_reads_as_failing(
     assert [search.state for search in snapshot.searches] == ["failing"]
 
 
-async def test_the_warn_only_watchdog_does_not_claim_to_rotate(
+async def test_by_default_the_watchdog_only_warns(
     repo: Repo, db: Database, transport: ScriptedTransport, settings: Settings
 ) -> None:
     stuck = await add_search(repo, "stuck")
     healthy = await add_search(repo, "healthy")
     now = int(time.time())
-    await set_state(db, stuck, last_success_at=now, stale_cycles=15, newest_raw_ts=now - 9000)
+    await set_state(db, stuck, last_success_at=now, stale_cycles=90, newest_raw_ts=now - 9000)
     await set_state(db, healthy, last_success_at=now, stale_cycles=0, newest_raw_ts=now - 30)
 
-    watchdog, announcements = make_watchdog(
-        repo, db, transport, settings.model_copy(update={"watchdog_action": "warn"})
-    )
+    watchdog, announcements = make_watchdog(repo, db, transport, settings)
     await watchdog.check()
 
     assert "fresh session" not in announcements[0]
+    assert transport.requests == [], "by default it only warns"
+
+
+async def test_twenty_quiet_minutes_is_not_a_frozen_search(
+    repo: Repo, db: Database, transport: ScriptedTransport, settings: Settings
+) -> None:
+    narrow = await add_search(repo, "narrow")
+    healthy = await add_search(repo, "healthy")
+    now = int(time.time())
+    await set_state(db, narrow, last_success_at=now, stale_cycles=20, newest_raw_ts=now - 1200)
+    await set_state(db, healthy, last_success_at=now, stale_cycles=0, newest_raw_ts=now - 30)
+
+    watchdog, announcements = make_watchdog(repo, db, transport, settings)
+
+    assert await watchdog.check() == []
+    assert announcements == []
 
 
 # --- A whole site failing -----------------------------------------------------------
