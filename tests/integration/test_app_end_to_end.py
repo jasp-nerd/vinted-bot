@@ -198,6 +198,28 @@ async def test_a_search_that_keeps_crashing_is_restarted_with_backoff(
     assert [e["start_in_s"] >= 10 for e in starts] == [False, True]
 
 
+async def test_deleting_a_search_mid_check_is_not_a_crash(
+    offline_settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    query_id = await add_search(offline_settings, "deleted")
+
+    async def deleted_mid_check(self: Poller) -> float:
+        # The person deletes the search while its check is waiting on Vinted; the check
+        # then records what it found.
+        await self._repo.delete_query(self.query.id)
+        await self._repo.get_state(self.query.id)
+        return 10.0
+
+    monkeypatch.setattr(Poller, "tick", deleted_mid_check)
+
+    with structlog.testing.capture_logs() as events:
+        await run_briefly(Application(offline_settings), seconds=2)
+
+    names = [e["event"] for e in events if e.get("query_id") == query_id]
+    assert "poller.crashed" not in names
+    assert "poller.search_deleted" in names
+
+
 async def test_editing_a_search_restarts_it_with_the_new_rules(
     offline_settings: Settings,
 ) -> None:
