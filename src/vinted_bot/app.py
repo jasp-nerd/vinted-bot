@@ -135,6 +135,7 @@ class Application:
                     settings=settings,
                     stop=self._stop,
                     work_available=self._work_available,
+                    item_snapshot=client.item_snapshot,
                 )
                 watchdog = Watchdog(
                     repo=repo,

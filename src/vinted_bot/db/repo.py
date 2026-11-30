@@ -1649,6 +1649,13 @@ class Repo:
             [(now, outbox_id) for outbox_id in outbox_ids],
         )
 
+    async def set_item_photos(self, item_id: int, photo_urls: tuple[str, ...]) -> None:
+        """Keep every photo of a listing, read from its page after search showed one."""
+        await self._db.execute(
+            "UPDATE items SET photo_urls_json = ? WHERE item_id = ?",
+            (json.dumps(list(photo_urls)), item_id),
+        )
+
     async def mark_retry(
         self, outbox_ids: list[int], *, delay_s: float, error: str, attempted: bool = True
     ) -> None:

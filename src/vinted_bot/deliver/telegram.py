@@ -95,6 +95,9 @@ ApiCall = tuple[str, dict[str, Any]]
 
 # Told the old and the new chat id when a group turns out to have become a supergroup.
 ChatMoved = Callable[[str, str], Awaitable[None]]
+# Every photo of a listing, read from its page: Vinted's search shows only the first.
+# Empty when the page could not be read; the alert then goes with the photo it has.
+AllPhotos = Callable[[PendingNotification], Awaitable[tuple[str, ...]]]
 
 # Action buttons carry "a:<verb>:<id>:<site>[:<login>]" as their callback data, which
 # Telegram caps at 64 bytes. The site picks the language of the "done" label.
@@ -410,9 +413,11 @@ class TelegramSender:
         client: httpx.AsyncClient | None = None,
         bucket: TokenBucket | None = None,
         on_chat_moved: ChatMoved | None = None,
+        all_photos: AllPhotos | None = None,
     ) -> None:
         self._options = TelegramOptions.from_config(config)
         self._on_chat_moved = on_chat_moved
+        self._all_photos = all_photos
         self._token = bot_token
         self._dashboard_url = dashboard_url
         self._rich = True
@@ -429,17 +434,22 @@ class TelegramSender:
         if not batch:
             return SendResult.ok([])
 
-        listings = [view(n, dashboard_url=self._dashboard_url) for n in batch]
         threshold = DIGEST_AFTER_GROUP if self._options.is_group else DIGEST_AFTER_PRIVATE
-        individually, overflow = listings[:threshold], listings[threshold:]
+        individually = batch[:threshold]
+        overflow = [view(n, dashboard_url=self._dashboard_url) for n in batch[threshold:]]
         delivered: list[int] = []
 
-        for index, listing in enumerate(individually):
+        for index, notification in enumerate(individually):
+            # Each listing's page is read just before it is sent, so the first alert does
+            # not wait for the others'. A digest shows one photo, so it reads none.
+            listing = view(
+                await self._with_all_photos(notification), dashboard_url=self._dashboard_url
+            )
             result = await self._send_listing(listing)
             if not result.delivered:
                 # Whatever was not attempted goes back in the queue; the listing that
                 # failed goes back only if the failure was the retryable kind.
-                untried = [later.outbox_id for later in listings[index + 1 :]]
+                untried = [later.outbox_id for later in batch[index + 1 :]]
                 return SendResult(
                     delivered=delivered,
                     retry=[] if result.permanent_error else result.retry,
@@ -465,6 +475,19 @@ class TelegramSender:
             delivered.extend(result.delivered)
 
         return SendResult.ok(delivered)
+
+    async def _with_all_photos(self, notification: PendingNotification) -> PendingNotification:
+        """The listing with every photo, for a place set to All photos that can show them."""
+        item = notification.item
+        wanted = self._options.style == "gallery" and self._rich
+        if not wanted or self._all_photos is None or len(item.photo_urls) > 1:
+            return notification
+        photos = await self._all_photos(notification)
+        if len(photos) <= 1:
+            return notification
+        return dataclasses.replace(
+            notification, item=item.model_copy(update={"photo_urls": photos})
+        )
 
     async def _send_listing(self, listing: ListingView) -> SendResult:
         """Send one listing, stepping down a style when Telegram cannot do the richer one."""

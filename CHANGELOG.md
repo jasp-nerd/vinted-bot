@@ -21,6 +21,10 @@ becomes the text of its GitHub release, so write it for the people running the a
 
 ### Fixed
 
+- **All photos on Telegram shows every photo.** Vinted's search gives only a listing's
+  first photo, so a place set to All photos showed one. It now reads each listing's page
+  for the rest, which makes those alerts a moment slower; if the page can't be read, the
+  alert goes with the one photo. The option is new, so it stays off unless you choose it.
 - **Telegram places can be told apart**
   ([#39](https://github.com/jasp-nerd/vinted-bot/issues/39)). The name typed when adding
   one is kept, a place left unnamed is named after its chat, and each says which chat it
