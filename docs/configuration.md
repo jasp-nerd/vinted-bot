@@ -104,7 +104,7 @@ found it, labelled "found" rather than "listed".
 | Variable | Default | What it does |
 |---|---|---|
 | `WATCHDOG_STALE_CYCLES` | `10` | Checks with no new listing before a search is treated as stuck — but only if other searches on the same site are still finding things. |
-| `WATCHDOG_ACTION` | `rotate` | `warn` logs it; `rotate` also starts a fresh session. |
+| `WATCHDOG_ACTION` | `warn` | `warn` logs it; `rotate` also starts a fresh session. |
 | `OUTBOX_EXPIRY_MINUTES` | `60` | Discard notifications that could not be delivered within this window. |
 
 The watchdog also watches whole sites. When every search on a Vinted site has failed for 15

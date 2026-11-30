@@ -44,9 +44,9 @@ log = get_logger(__name__)
 _RECENT_MOVEMENT_S = 900
 
 # However often a search checks, it is only called frozen after this long with nothing
-# new: a narrow search checked every few seconds goes a dozen checks without a listing
-# all the time.
-STALE_AFTER_S = 600
+# new: a narrow search goes ten minutes without a listing all the time, and at ten minutes
+# most installs were told about a quiet search every day.
+STALE_AFTER_S = 3600
 
 # How long every search on a site must have been failing before it counts as down. Shorter
 # than this is the backoff ladder doing its job after a blip.

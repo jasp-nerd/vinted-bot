@@ -6,6 +6,13 @@ becomes the text of its GitHub release, so write it for the people running the a
 
 ## [Unreleased]
 
+### Changed
+
+- **A search is called stuck after an hour with nothing new, not ten minutes,** and
+  vinted-bot only says so instead of also starting a fresh Vinted session. Narrow searches
+  go ten minutes without a listing all the time, so most setups got the warning daily. Set
+  `VINTED_BOT_WATCHDOG_ACTION=rotate` for the old behaviour.
+
 ### Fixed
 
 - **Busy Telegram and Discord setups no longer lose alerts to rate limits.** Being asked
