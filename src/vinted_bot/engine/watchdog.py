@@ -35,6 +35,7 @@ from vinted_bot import telemetry
 from vinted_bot.config import Settings
 from vinted_bot.db.repo import Query, QueryState, Repo
 from vinted_bot.log import get_logger
+from vinted_bot.vinted.errors import VintedError
 from vinted_bot.vinted.session import SessionManager
 
 log = get_logger(__name__)
@@ -242,23 +243,32 @@ class Watchdog:
             action=self._settings.watchdog_action,
         )
 
+        # Once per quiet spell, whatever happens next: a pass that fails below must not
+        # make the next one, two minutes later, try the same thing again.
+        self._already_warned.add(search.query_id)
+
+        rotated = False
         if self._settings.watchdog_action == "rotate":
-            await self._sessions.rotate(search.tld)
-            log.info("watchdog.session_rotated", tld=search.tld)
-            telemetry.count("sessions_rotated")
+            try:
+                await self._sessions.rotate(search.tld)
+            except VintedError as exc:
+                # The homepage said no. The session the searches use is kept (see
+                # SessionManager.rotate), and the searches report refusals themselves.
+                log.warning("watchdog.rotation_refused", tld=search.tld, error=str(exc))
+            else:
+                rotated = True
+                log.info("watchdog.session_rotated", tld=search.tld)
+                telemetry.count("sessions_rotated")
 
         if self._announce is not None:
             action = (
-                "Started a fresh session; if it stays quiet"
-                if self._settings.watchdog_action == "rotate"
-                else "If it stays quiet"
+                "Started a fresh session; if it stays quiet" if rotated else "If it stays quiet"
             )
             await self._announce(
                 f"“{search.name}” has seen nothing new for {search.stale_cycles} checks "
                 f"while other vinted.{search.tld} searches keep finding listings. "
                 f"{action}, see the troubleshooting guide."
             )
-        self._already_warned.add(search.query_id)
 
 
 def site_down_message(site: str, failing_s: int, site_states: list[QueryState]) -> str:

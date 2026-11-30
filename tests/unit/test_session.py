@@ -4,10 +4,12 @@ from __future__ import annotations
 
 import asyncio
 
+import pytest
 import structlog
 
 from tests.conftest import ScriptedTransport
 from vinted_bot.db import Database
+from vinted_bot.vinted.errors import BlockedError
 from vinted_bot.vinted.session import SessionManager
 from vinted_bot.vinted.transport import Response
 
@@ -33,7 +35,7 @@ async def test_a_session_just_replaced_by_another_search_is_kept(
     await sessions.get("fr")
 
     # A second search reports the same refusal after the first already rotated.
-    await sessions.rotate("fr", blocked=True)
+    await sessions.rotate("fr")
 
     assert homepage_loads(transport) == 1
 
@@ -49,6 +51,21 @@ async def test_a_session_refused_right_after_it_was_made_is_still_replaced(
     await sessions.get("fr")
 
     assert homepage_loads(transport) == 2
+
+
+async def test_a_refused_rotation_keeps_the_session_that_works(
+    db: Database, transport: ScriptedTransport
+) -> None:
+    sessions = SessionManager(db, transport, rotate_after_minutes=60)
+    working = await sessions.get("fr")
+    working.created_at -= 600  # old enough to be worth replacing
+    transport.queue_root(Response(status_code=403, text="", headers={}, cookies={}))
+
+    with pytest.raises(BlockedError):
+        await sessions.rotate("fr")
+
+    assert await sessions.get("fr") is working
+    assert homepage_loads(transport) == 2, "no third homepage load to replace it"
 
 
 async def test_an_expired_session_is_logged_once_when_it_is_replaced(

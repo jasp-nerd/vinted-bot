@@ -16,6 +16,7 @@ from vinted_bot.engine import health
 from vinted_bot.engine.watchdog import Watchdog
 from vinted_bot.vinted.models import Item
 from vinted_bot.vinted.session import SessionManager
+from vinted_bot.vinted.transport import Response
 
 
 async def add_search(repo: Repo, name: str, tld: str = "fr") -> int:
@@ -155,6 +156,26 @@ async def test_being_stale_starts_a_new_session(
     await watchdog.check()
 
     assert any("/api/v2/" not in request["url"] for request in transport.requests)
+
+
+async def test_a_refused_homepage_is_tried_once_per_quiet_spell(
+    repo: Repo, db: Database, transport: ScriptedTransport, settings: Settings
+) -> None:
+    stuck = await add_search(repo, "stuck")
+    healthy = await add_search(repo, "healthy")
+    now = int(time.time())
+    await set_state(db, stuck, last_success_at=now, stale_cycles=15, newest_raw_ts=now - 9000)
+    await set_state(db, healthy, last_success_at=now, stale_cycles=0, newest_raw_ts=now - 30)
+    for _ in range(3):
+        transport.queue_root(Response(status_code=403, text="", headers={}, cookies={}))
+
+    watchdog, announcements = make_watchdog(repo, db, transport, settings)
+    for _ in range(3):
+        await watchdog.check()
+
+    assert len(transport.requests) == 1, "one homepage load, not one every pass"
+    assert len(announcements) == 1
+    assert "Started a fresh session" not in announcements[0]
 
 
 # --- Health reporting ---------------------------------------------------------------
