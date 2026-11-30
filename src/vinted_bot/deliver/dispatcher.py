@@ -31,7 +31,7 @@ from vinted_bot.deliver.base import Sender, SenderConfigError, SendResult, parse
 from vinted_bot.deliver.discord import DiscordSender
 from vinted_bot.deliver.ntfy import NtfySender
 from vinted_bot.deliver.ratelimit import Gate, TokenBucket
-from vinted_bot.deliver.telegram import TelegramSender
+from vinted_bot.deliver.telegram import ChatMoved, TelegramSender
 from vinted_bot.deliver.webhook import WebhookSender
 from vinted_bot.log import get_logger
 
@@ -154,12 +154,22 @@ def deliver_silently(notification: PendingNotification, routing: Routing) -> boo
     )
 
 
+async def move_telegram_chat(repo: Repo, old: str, new: str) -> None:
+    """Point every destination in Telegram chat `old` at `new`, the supergroup it became."""
+    for destination in await repo.list_destinations():
+        if destination.kind == "telegram" and destination.config.get("chat_id") == old:
+            config = {**destination.config, "chat_id": new, "chat_type": "supergroup"}
+            await repo.update_destination_config(destination.id, config)
+            log.info("telegram.destination_moved", destination_id=destination.id, chat_id=new)
+
+
 def build_sender(
     destination: Destination,
     client: httpx.AsyncClient,
     *,
     telegram_token: str | None,
     dashboard_url: str | None,
+    on_chat_moved: ChatMoved | None = None,
 ) -> Sender:
     """The sender for a destination, or SenderConfigError saying what is missing.
 
@@ -181,6 +191,7 @@ def build_sender(
                 bot_token=telegram_token,
                 dashboard_url=dashboard_url,
                 client=client,
+                on_chat_moved=on_chat_moved,
             )
         case "webhook":
             return WebhookSender(config, client=client)
@@ -463,10 +474,14 @@ class Dispatcher:
             self._client,
             telegram_token=token,
             dashboard_url=dashboard,
+            on_chat_moved=self._chat_moved,
         )
         self._senders[destination.id] = sender
         self._signatures[destination.id] = signature
         return sender
+
+    async def _chat_moved(self, old: str, new: str) -> None:
+        await move_telegram_chat(self._repo, old, new)
 
     async def _drop_unwanted(
         self, batch: list[PendingNotification], config: dict[str, Any], routing: Routing

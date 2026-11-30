@@ -24,12 +24,18 @@ manage alerts from a phone; see botctl.telegram_bot for the other end.
 
 Bursts fold into one digest message. Groups get that sooner than private chats, because
 Telegram allows a group only twenty messages a minute.
+
+A group Telegram turns into a supergroup (it does that when a group gets topics, a public
+link or history for new members) gets a new id, and the old one refuses everything. The
+refusal names the new id, so the alert is sent there and the destination told to move.
 """
 
 from __future__ import annotations
 
+import dataclasses
 import html
 import re
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any, Literal
@@ -86,6 +92,9 @@ _PHOTO_MARKERS = (
 _TAG = re.compile(r"<[^>]+>")
 
 ApiCall = tuple[str, dict[str, Any]]
+
+# Told the old and the new chat id when a group turns out to have become a supergroup.
+ChatMoved = Callable[[str, str], Awaitable[None]]
 
 # Action buttons carry "a:<verb>:<id>:<site>[:<login>]" as their callback data, which
 # Telegram caps at 64 bytes. The site picks the language of the "done" label.
@@ -400,8 +409,10 @@ class TelegramSender:
         dashboard_url: str | None = None,
         client: httpx.AsyncClient | None = None,
         bucket: TokenBucket | None = None,
+        on_chat_moved: ChatMoved | None = None,
     ) -> None:
         self._options = TelegramOptions.from_config(config)
+        self._on_chat_moved = on_chat_moved
         self._token = bot_token
         self._dashboard_url = dashboard_url
         self._rich = True
@@ -502,7 +513,17 @@ class TelegramSender:
             return SendResult.ok(outbox_ids), ""
 
         description = str(body.get("description", response.text))[:300]
-        retry_after = (body.get("parameters") or {}).get("retry_after")
+        parameters = body.get("parameters") or {}
+        retry_after = parameters.get("retry_after")
+        moved_to = str(parameters.get("migrate_to_chat_id") or "")
+
+        if moved_to and moved_to != self._options.chat_id:
+            old = self._options.chat_id
+            log.warning("telegram.chat_moved", old=old, new=moved_to)
+            self._options = dataclasses.replace(self._options, chat_id=moved_to)
+            if self._on_chat_moved is not None:
+                await self._on_chat_moved(old, moved_to)
+            return await self._call(method, {**params, "chat_id": moved_to}, outbox_ids)
 
         if retry_after is not None:
             log.warning("telegram.rate_limited", retry_after_s=retry_after)

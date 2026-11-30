@@ -21,7 +21,7 @@ import pytest
 from fastapi.testclient import TestClient
 from pydantic import SecretStr
 
-from tests.conftest import LOCAL_CLIENT, ScriptedTransport
+from tests.conftest import LOCAL_CLIENT, ScriptedTransport, telegram_message
 from vinted_bot.botctl.telegram_bot import claim_pairing
 from vinted_bot.config import Settings
 from vinted_bot.db import Database
@@ -964,11 +964,125 @@ async def test_pairing_telegram_finishes_when_the_bot_claims_the_code(
 ) -> None:
     paired = make_client(telegram_bot_token=SecretStr("1:abc"))
     started = paired.post("/destinations/telegram/pair").json()
-    await claim_pairing(repo, started["code"], chat_id=42, thread_id=None)
+    await claim_pairing(repo, started["code"], telegram_message(42, "/start"))
 
     status = paired.get(f"/destinations/telegram/pair/{started['id']}").json()
 
     assert status == {"connected": True, "chat": "42"}
+
+
+JSON = {"accept": "application/json"}
+
+
+async def _connected_chat(
+    make_client: Callable[..., TestClient], repo: Repo, chat_id: int, **chat: Any
+) -> tuple[TestClient, int]:
+    paired = make_client(telegram_bot_token=SecretStr("1:abc"))
+    started = paired.post("/destinations/telegram/pair").json()
+    await claim_pairing(repo, started["code"], telegram_message(chat_id, "/start", **chat))
+    return paired, started["id"]
+
+
+async def test_a_telegram_place_keeps_the_name_typed_for_it(
+    make_client: Callable[..., TestClient], repo: Repo
+) -> None:
+    """Issue #39: the typed name was dropped, so every Telegram place read "Telegram"."""
+    paired, place = await _connected_chat(make_client, repo, 42)
+
+    answer = paired.post(
+        "/destinations",
+        data={"kind": "telegram", "telegram_id": str(place), "name": "Me"},
+        headers=JSON,
+    )
+
+    destination = await repo.get_destination(place)
+    assert answer.json() == {"ok": True, "id": place}
+    assert destination is not None and destination.name == "Me"
+
+
+async def test_a_telegram_place_saved_without_a_name_keeps_its_chat_s(
+    make_client: Callable[..., TestClient], repo: Repo
+) -> None:
+    paired, place = await _connected_chat(
+        make_client, repo, -100, chat_type="group", title="Family group"
+    )
+
+    paired.post("/destinations", data={"kind": "telegram", "telegram_id": str(place), "name": ""})
+
+    destination = await repo.get_destination(place)
+    assert destination is not None and destination.name == "Family group"
+
+
+async def test_a_telegram_place_cannot_be_saved_before_its_chat_connects(
+    make_client: Callable[..., TestClient],
+) -> None:
+    paired = make_client(telegram_bot_token=SecretStr("1:abc"))
+    started = paired.post("/destinations/telegram/pair").json()
+
+    answer = paired.post(
+        "/destinations",
+        data={"kind": "telegram", "telegram_id": str(started["id"])},
+        headers=JSON,
+    )
+
+    assert (answer.status_code, answer.json()["field"]) == (400, "telegram")
+
+
+async def test_the_alerts_page_tells_telegram_chats_apart(client: TestClient, repo: Repo) -> None:
+    for name, config in [
+        ("Me", {"chat_id": "42", "chat_type": "private", "chat_title": "Stepan"}),
+        ("Family", {"chat_id": "-100", "chat_type": "group", "chat_title": "Family group"}),
+        (
+            "Sneakers",
+            {
+                "chat_id": "-200",
+                "chat_type": "supergroup",
+                "chat_title": "Resellers",
+                "thread_id": "7",
+                "topic_title": "Sneakers",
+            },
+        ),
+    ]:
+        await repo.add_destination(kind="telegram", name=name, config=config)
+
+    page = client.get("/alerts").text
+
+    assert "Private chat: Stepan" in page
+    assert "Group: Family group" in page
+    assert "Group: Resellers, topic Sneakers" in page
+
+
+async def test_a_place_can_be_renamed_on_its_card(client: TestClient, repo: Repo) -> None:
+    place = await repo.add_destination(kind="telegram", name="Telegram", config={"chat_id": "42"})
+
+    client.post(f"/destinations/{place}/options", data={"tiers": ["steal"], "name": "Me"})
+
+    destination = await repo.get_destination(place)
+    assert destination is not None and destination.name == "Me"
+
+
+async def test_a_place_cannot_be_left_without_a_name(client: TestClient, repo: Repo) -> None:
+    place = await repo.add_destination(kind="ntfy", name="Phone", config={"topic": "t"})
+
+    answer = client.post(f"/destinations/{place}/options", data={"tiers": ["steal"], "name": " "})
+
+    destination = await repo.get_destination(place)
+    assert (answer.json()["field"], destination and destination.name) == ("name", "Phone")
+
+
+async def test_moving_a_telegram_place_to_another_topic_forgets_the_old_topic_s_name(
+    client: TestClient, repo: Repo
+) -> None:
+    place = await repo.add_destination(
+        kind="telegram",
+        name="Sneakers",
+        config={"chat_id": "-200", "thread_id": "7", "topic_title": "Sneakers"},
+    )
+
+    client.post(f"/destinations/{place}/options", data={"tiers": ["steal"], "thread_id": "9"})
+
+    destination = await repo.get_destination(place)
+    assert destination is not None and "topic_title" not in destination.config
 
 
 # --- Watchlist, settings, data ---------------------------------------------------------

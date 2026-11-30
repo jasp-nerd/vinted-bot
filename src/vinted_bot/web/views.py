@@ -529,9 +529,7 @@ def destination_label(destination: Destination) -> str:
     config = destination.config
     match destination.kind:
         case "telegram":
-            if not config.get("chat_id"):
-                return "Waiting for you to connect a chat"
-            return f"Chat {config.get('chat_id')}"
+            return _telegram_label(config)
         case "ntfy":
             topic = str(config.get("topic") or config.get("url") or "").rstrip("/")
             return f"Topic: {topic.rpartition('/')[2]}"
@@ -544,6 +542,30 @@ def destination_label(destination: Destination) -> str:
             return url.split("/")[2] if url.count("/") >= 2 else url  # noqa: PLR2004
         case _:
             return "Discord channel"
+
+
+_CHAT_KINDS = {
+    "private": "Private chat",
+    "group": "Group",
+    "supergroup": "Group",
+    "channel": "Channel",
+}
+
+
+def _telegram_label(config: dict[str, Any]) -> str:
+    """Which chat: "Group: Family group, topic Deals", "Private chat: Stepan".
+
+    A place connected before chat names were kept shows its number until the bot next
+    starts and asks Telegram for the name.
+    """
+    chat_id = config.get("chat_id")
+    if not chat_id:
+        return "Waiting for you to connect a chat"
+    kind = _CHAT_KINDS.get(str(config.get("chat_type") or ""), "Chat")
+    title = config.get("chat_title")
+    label = f"{kind}: {title}" if title else f"{kind} {chat_id}"
+    topic = config.get("topic_title") or config.get("thread_id") or config.get("message_thread_id")
+    return f"{label}, topic {topic}" if topic else label
 
 
 def destination_view(
@@ -593,7 +615,7 @@ def destination_view(
             "priority": str(config.get("priority") or "3"),
             "legacy_pct": "" if "tiers" in config else config.get("min_deal_pct") or "",
             "watch_alerts": config.get("watch_alerts", True) is not False,
-            "thread_id": str(config.get("thread_id") or ""),
+            "thread_id": str(config.get("thread_id") or config.get("message_thread_id") or ""),
             "username": str(config.get("username") or ""),
             "avatar_url": str(config.get("avatar_url") or ""),
             "server": ntfy_server(config),

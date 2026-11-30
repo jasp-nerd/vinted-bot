@@ -11,6 +11,7 @@ import httpx
 import pytest
 from pydantic import SecretStr
 
+from tests.conftest import telegram_message
 from vinted_bot import managed
 from vinted_bot.botctl.telegram_bot import claim_pairing, create_pairing
 from vinted_bot.config import Settings
@@ -361,7 +362,7 @@ async def test_connecting_a_chat_drops_the_backlog(repo: Repo) -> None:
     await repo.record_new_items(query, [listing(i) for i in range(1, 40)], [destination_id])
     assert await repo.outbox_depth() == 39
 
-    assert await claim_pairing(repo, code, chat_id=4242, thread_id=None) == destination_id
+    assert await claim_pairing(repo, code, telegram_message(4242, "/start")) == destination_id
 
     assert await repo.outbox_depth() == 0
     destination = await repo.get_destination(destination_id)
@@ -382,8 +383,85 @@ async def test_asking_for_a_second_pairing_link_reuses_the_waiting_destination(
 
     assert second_id == first_id
     assert len(await repo.list_destinations()) == 1
-    assert await claim_pairing(repo, code, chat_id=7, thread_id=None) == first_id
+    assert await claim_pairing(repo, code, telegram_message(7, "/start")) == first_id
     assert await repo.destination_ids_for_query(query.id) == [first_id]
+
+
+async def _claimed(repo: Repo, name: str | None, message_args: dict[str, Any]) -> Any:
+    destination_id, code = await create_pairing(repo, name)
+    chat_id = message_args.pop("chat_id")
+    await claim_pairing(repo, code, telegram_message(chat_id, f"/start {code}", **message_args))
+    destination = await repo.get_destination(destination_id)
+    assert destination is not None
+    return destination
+
+
+async def test_a_place_left_unnamed_is_named_after_its_group(repo: Repo) -> None:
+    destination = await _claimed(
+        repo, None, {"chat_id": -100, "chat_type": "supergroup", "title": "Family group"}
+    )
+
+    assert (destination.name, destination.config["chat_title"]) == (
+        "Family group",
+        "Family group",
+    )
+
+
+async def test_a_private_chat_is_named_after_the_person(repo: Repo) -> None:
+    destination = await _claimed(repo, None, {"chat_id": 42, "first_name": "Stepan"})
+
+    assert (destination.name, destination.config["chat_type"]) == ("Stepan", "private")
+
+
+async def test_a_name_given_up_front_is_kept(repo: Repo) -> None:
+    destination = await _claimed(
+        repo, "Me", {"chat_id": -100, "chat_type": "group", "title": "Family group"}
+    )
+
+    assert destination.name == "Me"
+
+
+async def test_a_forum_topic_is_remembered_by_number_and_name(repo: Repo) -> None:
+    destination = await _claimed(
+        repo,
+        None,
+        {
+            "chat_id": -100,
+            "chat_type": "supergroup",
+            "title": "Resellers",
+            "thread_id": 7,
+            "topic": "Sneakers",
+        },
+    )
+
+    assert (destination.name, destination.config["thread_id"]) == ("Resellers, Sneakers", "7")
+
+
+UPGRADED = httpx.Response(
+    400,
+    json={
+        "ok": False,
+        "description": "Bad Request: group chat was upgraded to a supergroup chat",
+        "parameters": {"migrate_to_chat_id": -1009876},
+    },
+)
+
+
+async def test_a_group_that_became_a_supergroup_is_kept_at_its_new_id(
+    repo: Repo, settings: Settings
+) -> None:
+    query = await a_search(repo)
+    destination_id = await repo.add_destination(
+        kind="telegram", name="Family group", config={"chat_id": "-555", "chat_type": "group"}
+    )
+    await managed.set_telegram_token(repo, "111111:" + "a" * 35)
+    await repo.record_new_items(query, [listing(1)], [destination_id])
+
+    await make_dispatcher(repo, settings, FakeEndpoint(UPGRADED)).drain()
+
+    destination = await repo.get_destination(destination_id)
+    assert destination is not None
+    assert (destination.config["chat_id"], await repo.outbox_depth()) == ("-1009876", 0)
 
 
 class RecordingEndpoint(FakeEndpoint):

@@ -726,7 +726,8 @@ details.adv > div { display: grid; gap: 16px; padding-top: 14px; }
 .steps-list > li::before { content: counter(s); width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; background: var(--c-primary-tint); color: var(--c-primary); font-weight: 700; font-size: 13px; }
 .steps-list kbd, .code { font: 500 13px/1.3 ui-monospace, SFMono-Regular, Menlo, monospace; padding: 2px 6px; border-radius: 6px; background: var(--c-fill); color: var(--c-ink); }
 .pair-code { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; padding: 14px 16px; border-radius: var(--r-choice); background: var(--c-surface-2); box-shadow: var(--ring); }
-.pair-code b { font: var(--fw-display) 30px/1 var(--font-display); letter-spacing: .12em; color: var(--c-ink); }
+.pair-code b { font: var(--fw-display) 30px/1.15 var(--font-display); letter-spacing: .12em; color: var(--c-ink); min-width: 0; overflow-wrap: anywhere; }
+@media (max-width: 640px) { .pair-code b { font-size: 20px; letter-spacing: .04em; } }
 .spinner { width: 18px; height: 18px; border-radius: 50%; border: 2.5px solid var(--c-primary-light); border-top-color: var(--c-primary); animation: spin .9s linear infinite; flex: none; }
 @keyframes spin { to { transform: rotate(360deg); } }
 

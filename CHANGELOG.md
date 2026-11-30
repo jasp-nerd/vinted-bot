@@ -6,6 +6,12 @@ becomes the text of its GitHub release, so write it for the people running the a
 
 ## [Unreleased]
 
+### Added
+
+- **Add to a group** and **Add to a channel** buttons when connecting Telegram, and
+  channels can be connected at all. The code to send names the bot, so it reaches it in a
+  group that has other bots in it.
+
 ### Changed
 
 - **A search is called stuck after an hour with nothing new, not ten minutes,** and
@@ -15,6 +21,12 @@ becomes the text of its GitHub release, so write it for the people running the a
 
 ### Fixed
 
+- **Telegram places can be told apart**
+  ([#39](https://github.com/jasp-nerd/vinted-bot/issues/39)). The name typed when adding
+  one is kept, a place left unnamed is named after its chat, and each says which chat it
+  is: "Private chat: Anna", "Group: Family group, topic Sneakers". A place added earlier
+  gets its chat's name the next time vinted-bot starts, and every place can be renamed
+  under its Options.
 - **Busy Telegram and Discord setups no longer lose alerts to rate limits.** Being asked
   to wait counted as a failed try, so a setup sending more than Telegram allows gave up on
   alerts that only needed to wait their turn. They now wait, and expire if they wait too
@@ -23,6 +35,10 @@ becomes the text of its GitHub release, so write it for the people running the a
   went quiet, vinted-bot dropped the session all searches were using before it had a new
   one, and tried again every two minutes while Vinted kept refusing. It now keeps the
   working session until a new one is ready, and tries once.
+- A Telegram group keeps getting alerts after Telegram turns it into a supergroup (it does
+  that when a group gets topics or a public link), instead of every alert being refused.
+- "Send a test" on a place set to All photos shows a slideshow. The test listing had a
+  single photo, so the test looked as if that setting did nothing.
 - Deleting a search while it was being checked logged a crash.
 - On Windows, a browser leaving the dashboard mid-page printed a long error that meant
   nothing.

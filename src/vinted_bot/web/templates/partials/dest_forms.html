@@ -51,13 +51,17 @@
       <p class="t-sm" data-tg-bot-line>Your bot: <b>{% if telegram.bot %}@<span data-tg-bot>{{ telegram.bot }}</span>{% else %}<span data-tg-bot>{{ telegram.masked or "" }}</span>{% endif %}</b>{% if telegram.from_env %} (from VINTED_BOT_TELEGRAM_BOT_TOKEN){% endif %}</p>
       <ol class="steps-list">
         <li><span>Tap <b>Connect my chat</b>. We make a one-time code.</span></li>
-        <li><span>The button opens your bot in Telegram with the code ready: press <b>Start</b>. In a group, send the code shown instead.</span></li>
+        <li><span>For a chat with your bot, <b>Open Telegram</b> and press <b>Start</b>. For a group, <b>Add to a group</b> and pick it. For a topic in a group, or a channel, add the bot there and send the code shown in it.</span></li>
       </ol>
       <div data-pair-step="start"><button class="btn btn--secondary" type="button" data-pair-start{% if telegram.rejected %} disabled{% endif %}>{{ ui.icon("link") }}Connect my chat</button></div>
       <div class="pair-code" data-pair-step="wait" hidden>
         <span class="t-sm">Send this to your bot:</span>
         <b class="code" data-pair-command></b>
-        <a class="btn btn--primary btn--sm" data-pair-link href="#" target="_blank" rel="noopener" hidden>{{ ui.icon("send", "i-sm") }}Open Telegram</a>
+        <span class="row" style="gap:8px;flex-wrap:wrap">
+          <a class="btn btn--primary btn--sm" data-pair-link href="#" target="_blank" rel="noopener" hidden>{{ ui.icon("send", "i-sm") }}Open Telegram</a>
+          <a class="btn btn--secondary btn--sm" data-pair-group href="#" target="_blank" rel="noopener" hidden>{{ ui.icon("plus", "i-sm") }}Add to a group</a>
+          <a class="btn btn--secondary btn--sm" data-pair-channel href="#" target="_blank" rel="noopener" hidden>{{ ui.icon("rss", "i-sm") }}Add to a channel</a>
+        </span>
         <div class="pair-qr hide-sm" data-pair-qr-wrap hidden><div class="qr" data-pair-qr aria-hidden="true"></div><p class="t-sm">Telegram on your phone? Scan this with the camera to open your bot there with the code ready.</p></div>
         <span class="row t-sm" style="gap:8px"><span class="spinner"></span>Waiting for your message</span>
       </div>

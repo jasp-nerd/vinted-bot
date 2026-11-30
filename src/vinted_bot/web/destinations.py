@@ -26,6 +26,9 @@ from vinted_bot.engine.validation import InvalidInputError
 
 KINDS = ("ntfy", "telegram", "discord", "apprise", "webhook")
 
+# Long enough for "Family group, Vinted deals", short enough for a card's title line.
+MAX_NAME = 80
+
 _DISCORD_WEBHOOK = re.compile(
     r"^(?:https?://)?(?:ptb\.|canary\.)?discord(?:app)?\.com/api/webhooks/(\d+)/([\w-]+)",
     re.IGNORECASE,
@@ -223,9 +226,7 @@ def options(kind: str, form: Mapping[str, Any], config: dict[str, Any]) -> dict[
         case "discord":
             _discord_options(form, updated)
         case "telegram":
-            updated["style"] = "gallery" if _field(form, "style") == "gallery" else "photo"
-            updated["silent"] = bool(_field(form, "silent"))
-            _set_or_drop(updated, "thread_id", _thread_id(_field(form, "thread_id")))
+            _telegram_options(form, updated)
         case "ntfy":
             _ntfy_options(form, updated)
         case "webhook":
@@ -248,6 +249,26 @@ def _thread_id(raw: str) -> str | None:
             "thread_id", "The thread or topic is a number. Leave it empty for the main channel."
         )
     return raw
+
+
+def _telegram_options(form: Mapping[str, Any], updated: dict[str, Any]) -> None:
+    updated["style"] = "gallery" if _field(form, "style") == "gallery" else "photo"
+    updated["silent"] = bool(_field(form, "silent"))
+    before = updated.pop("message_thread_id", None) or updated.get("thread_id")
+    _set_or_drop(updated, "thread_id", _thread_id(_field(form, "thread_id")))
+    if updated.get("thread_id") != before:
+        # The topic's name was the old topic's.
+        updated.pop("topic_title", None)
+
+
+def place_name(form: Mapping[str, Any]) -> str | None:
+    """The name typed on a place's card, or None when the form has no name box."""
+    if "name" not in form:
+        return None
+    name = _field(form, "name")[:MAX_NAME]
+    if not name:
+        raise InvalidInputError("name", "Give it a name, so you can tell it from the others.")
+    return name
 
 
 def _discord_options(form: Mapping[str, Any], updated: dict[str, Any]) -> None:

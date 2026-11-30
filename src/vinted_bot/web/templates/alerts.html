@@ -34,8 +34,9 @@
       <p class="t-sm" style="padding-bottom:4px">{{ dd.detail }}</p>
       {% endif %}
       <details class="dest__opts" data-collapse-sm open>
-      <summary>{{ ui.icon("chevron-right", "i-sm") }}<span>Options</span><small class="t-sm">What to send, sound{% if dd.kind == "discord" %}, look and pings{% elif dd.kind == "telegram" %}, look{% elif dd.kind == "ntfy" %}, priority and server{% elif dd.kind == "webhook" %}, headers{% endif %}</small></summary>
+      <summary>{{ ui.icon("chevron-right", "i-sm") }}<span>Options</span><small class="t-sm">Name, what to send, sound{% if dd.kind == "discord" %}, look and pings{% elif dd.kind == "telegram" %}, look{% elif dd.kind == "ntfy" %}, priority and server{% elif dd.kind == "webhook" %}, headers{% endif %}</small></summary>
       <div class="rows">
+        <div class="field"><label class="label" for="nm-{{ dd.id }}">Name <small>so you recognise it</small></label><input class="input" id="nm-{{ dd.id }}" name="name" type="text" maxlength="80" required value="{{ dd.name }}" style="max-width:320px;min-height:38px"><p class="help help--error" data-error-for="name" hidden></p></div>
         <div class="set"><div class="set__text"><span class="t-h3" id="ns-{{ dd.id }}">Tell me when something stops working</span><span class="t-sm">A message here when a search has been stuck for a while, when Vinted keeps turning checks away, when a new version is out, and when vinted-bot updated itself. Without one, nobody hears about it until they look at this page.</span></div><label class="switch"><input type="checkbox" name="notify_status" value="1"{% if dd.notify_status %} checked{% endif %} aria-labelledby="ns-{{ dd.id }}"></label></div>
         {% set tier_names = [("steal", "Big bargains", "40% or more under the typical price"), ("deal", "Bargains", "20% or more under"), ("normal", "Everything else", "")] %}
         <fieldset class="set set--stack" style="border:0;margin:0"><legend class="set__text"><span class="t-h3">Send these</span><span class="t-sm">Compared with the search's typical price. New searches count as "everything else" until they know it.</span></legend>
