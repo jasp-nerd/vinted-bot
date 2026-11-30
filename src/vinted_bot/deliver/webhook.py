@@ -162,7 +162,11 @@ class WebhookSender:
                 return SendResult(delivered=delivered, permanent_error=result.permanent_error)
             untried = [n.outbox_id for later in groups[index + 1 :] for n in later]
             return SendResult(
-                delivered=delivered, retry=[*result.retry, *untried], error=result.error
+                delivered=delivered,
+                retry=result.retry,
+                held=[*result.held, *untried],
+                retry_after_s=result.retry_after_s,
+                error=result.error,
             )
         return SendResult.ok(delivered)
 

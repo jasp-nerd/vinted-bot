@@ -27,7 +27,7 @@ from vinted_bot.config import Settings
 from vinted_bot.db.repo import Destination, PendingNotification, Repo, StatusNotice
 from vinted_bot.deals import DEAL_PCT, STEAL_PCT, TIERS, Tier, deal_percent, tier_for
 from vinted_bot.deliver.apprise import AppriseSender
-from vinted_bot.deliver.base import Sender, SenderConfigError, parse_tiers
+from vinted_bot.deliver.base import Sender, SenderConfigError, SendResult, parse_tiers
 from vinted_bot.deliver.discord import DiscordSender
 from vinted_bot.deliver.ntfy import NtfySender
 from vinted_bot.deliver.ratelimit import Gate, TokenBucket
@@ -341,6 +341,25 @@ class Dispatcher:
             )
             return len(result.delivered)
 
+        await self._requeue(destination_id, sender.kind, batch, result, handled)
+        return len(result.delivered)
+
+    async def _requeue(
+        self,
+        destination_id: int,
+        kind: str,
+        batch: list[PendingNotification],
+        result: SendResult,
+        handled: set[int],
+    ) -> None:
+        """Put back what is worth another go, and settle the rest of the batch."""
+        delay = min(result.retry_after_s or 1.0, MAX_RETRY_DELAY_S)
+        if held := [outbox_id for outbox_id in result.held if outbox_id not in handled]:
+            await self._repo.mark_retry(
+                held, delay_s=delay, error=result.error or "waiting its turn", attempted=False
+            )
+            handled.update(held)
+
         if result.retry:
             await self._repo.note_destination_failure(destination_id)
             retry_ids = [outbox_id for outbox_id in result.retry if outbox_id not in handled]
@@ -348,19 +367,16 @@ class Dispatcher:
             give_up = [outbox_id for outbox_id in retry_ids if outbox_id in over_budget]
             keep = [outbox_id for outbox_id in retry_ids if outbox_id not in over_budget]
 
-            delay = min(result.retry_after_s or 1.0, MAX_RETRY_DELAY_S)
             await self._repo.mark_retry(keep, delay_s=delay, error=result.error or "send failed")
             await self._repo.mark_failed(give_up, result.error or "gave up after repeated failures")
             handled.update(retry_ids)
-            telemetry.count(f"retried_{sender.kind}", len(keep))
-            telemetry.count(f"failed_{sender.kind}", len(give_up))
+            telemetry.count(f"retried_{kind}", len(keep))
+            telemetry.count(f"failed_{kind}", len(give_up))
 
         # Anything the sender neither delivered nor asked to retry was rejected outright.
         abandoned = [n.outbox_id for n in batch if n.outbox_id not in handled]
         await self._repo.mark_failed(abandoned, result.error or "the destination rejected it")
-        telemetry.count(f"rejected_{sender.kind}", len(abandoned))
-
-        return len(result.delivered)
+        telemetry.count(f"rejected_{kind}", len(abandoned))
 
     async def notify_status(self, message: str) -> None:
         """Queue an operational notice for whichever destinations asked for them.
