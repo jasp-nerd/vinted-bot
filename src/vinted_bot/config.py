@@ -205,7 +205,7 @@ class Settings(BaseSettings):
         description="Consecutive checks with no newer listing before a search is called stale.",
     )
     watchdog_action: Literal["warn", "rotate"] = Field(
-        default="rotate",
+        default="warn",
         description="What to do about a stale search: log a warning, or also force a new session.",
     )
 

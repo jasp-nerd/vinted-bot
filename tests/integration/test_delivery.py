@@ -189,6 +189,28 @@ async def test_a_failing_endpoint_is_retried_then_given_up_on(
     assert row["status"] == "failed"
 
 
+async def test_being_asked_to_slow_down_never_gives_up_on_an_alert(
+    repo: Repo, settings: Settings
+) -> None:
+    query = await a_search(repo)
+    destination_id = await repo.add_destination(
+        kind="discord", name="test", config={"webhook_url": "https://discord.test/hook"}
+    )
+    await repo.record_new_items(query, [listing(1), listing(2)], [destination_id])
+
+    slow_down = httpx.Response(429, json={"retry_after": 0.01, "global": False})
+    endpoint = FakeEndpoint(*[slow_down for _ in range(MAX_ATTEMPTS + 2)])
+    dispatcher = make_dispatcher(repo, settings, endpoint)
+
+    for _ in range(MAX_ATTEMPTS + 3):
+        await dispatcher.drain()
+        await _make_everything_due(repo)
+
+    db = repo._db  # the test asserts on stored state on purpose
+    statuses = await db.fetch_all("SELECT status FROM outbox")
+    assert [row["status"] for row in statuses] == ["sent", "sent"]
+
+
 async def test_a_dead_destination_is_switched_off(repo: Repo, settings: Settings) -> None:
     query = await a_search(repo)
     destination_id = await repo.add_destination(

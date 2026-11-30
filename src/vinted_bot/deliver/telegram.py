@@ -442,7 +442,8 @@ class TelegramSender:
                 untried = [later.outbox_id for later in listings[index + 1 :]]
                 return SendResult(
                     delivered=delivered,
-                    retry=[] if result.permanent_error else [*result.retry, *untried],
+                    retry=[] if result.permanent_error else result.retry,
+                    held=[] if result.permanent_error else [*result.held, *untried],
                     retry_after_s=result.retry_after_s,
                     permanent_error=result.permanent_error,
                     error=result.error,
@@ -456,6 +457,7 @@ class TelegramSender:
                 return SendResult(
                     delivered=delivered,
                     retry=[] if result.permanent_error else result.retry,
+                    held=[] if result.permanent_error else result.held,
                     retry_after_s=result.retry_after_s,
                     permanent_error=result.permanent_error,
                     error=result.error,
@@ -480,7 +482,8 @@ class TelegramSender:
         if method == "sendPhoto" and _rejected(result) and _is_photo_problem(description):
             log.warning("telegram.photo_unusable", description=description)
             method, params = compact_call(listing, self._options)
-            result, _ = await self._call(method, params, ids)
+            result, description = await self._call(method, params, ids)
+        _say_if_rejected(result, method, description)
         return result
 
     async def send_status(self, message: str) -> str | None:
@@ -488,7 +491,8 @@ class TelegramSender:
         return (await self._post(method, params, [])).failure
 
     async def _post(self, method: str, params: dict[str, Any], outbox_ids: list[int]) -> SendResult:
-        result, _ = await self._call(method, params, outbox_ids)
+        result, description = await self._call(method, params, outbox_ids)
+        _say_if_rejected(result, method, description)
         return result
 
     async def _call(
@@ -524,12 +528,7 @@ class TelegramSender:
         if retry_after is not None:
             log.warning("telegram.rate_limited", retry_after_s=retry_after)
             return (
-                SendResult(
-                    delivered=[],
-                    retry=outbox_ids,
-                    retry_after_s=float(retry_after),
-                    error="rate limited by Telegram",
-                ),
+                SendResult.slow_down(outbox_ids, "rate limited by Telegram", float(retry_after)),
                 description,
             )
 
@@ -542,7 +541,18 @@ class TelegramSender:
 
 def _rejected(result: SendResult) -> bool:
     """Refused outright: not delivered, not worth retrying, and the destination is fine."""
-    return not result.delivered and not result.retry and result.permanent_error is None
+    return (
+        not result.delivered
+        and not result.retry
+        and not result.held
+        and result.permanent_error is None
+    )
+
+
+def _say_if_rejected(result: SendResult, method: str, description: str) -> None:
+    """Report a request Telegram refused, once every simpler form of it was refused too."""
+    if _rejected(result):
+        log.error("telegram.rejected_payload", method=method, error=description)
 
 
 def _is_photo_problem(description: str) -> bool:
@@ -558,8 +568,7 @@ def _classify(description: str, status_code: int, outbox_ids: list[int]) -> Send
 
     if status_code in (httpx.codes.BAD_REQUEST, httpx.codes.NOT_FOUND):
         # Malformed request, or a method this server does not have; sending it again
-        # changes nothing.
-        log.error("telegram.rejected_payload", description=description)
+        # changes nothing. Not logged here: the caller may still have a simpler form to try.
         return SendResult(delivered=[], retry=[], error=f"Telegram rejected it: {description}")
 
     return SendResult.transient(outbox_ids, f"Telegram error: {description}")

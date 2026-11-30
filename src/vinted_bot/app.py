@@ -302,7 +302,7 @@ class Application:
                 woke=self._woke,
             )
             self._poller_tasks[query_id] = tg.create_task(
-                self._guard(poller), name=f"poll:{query_id}"
+                self._guard(poller, repo), name=f"poll:{query_id}"
             )
             self._poller_signatures[query_id] = query
             self._rates_wanted.set()
@@ -326,7 +326,7 @@ class Application:
         step = min(2.0 ** (crashes - 1) * query.poll_interval_s, MAX_BACKOFF_S)
         return step + self._rng.uniform(0, step * 0.15)
 
-    async def _guard(self, poller: Poller) -> None:
+    async def _guard(self, poller: Poller, repo: Repo) -> None:
         """Run a search's loop so that its failure cannot take the others down with it."""
         query_id = poller.query.id
         try:
@@ -334,6 +334,11 @@ class Application:
         except asyncio.CancelledError:
             raise
         except Exception as exc:
+            if await _was_deleted(repo, query_id):
+                # Deleted while a check was under way: that check's writes had no search
+                # left to belong to. Nothing went wrong, the search is simply gone.
+                log.info("poller.search_deleted", query_id=query_id)
+                return
             crashes = 1 if poller.successes else self._crashes.get(query_id, 0) + 1
             self._crashes[query_id] = crashes
             log.exception(
@@ -537,3 +542,11 @@ async def run(settings: Settings, *, open_browser: bool = False) -> int:
         )
         # A service that finds a copy started by hand has nothing to retry.
         return 0 if settings.supervised else 1
+
+
+async def _was_deleted(repo: Repo, query_id: int) -> bool:
+    """Whether a search is gone; a database that cannot say counts as no."""
+    try:
+        return await repo.get_query(query_id) is None
+    except sqlite3.Error:
+        return False

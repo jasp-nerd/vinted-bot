@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from pathlib import Path
 from typing import Any
@@ -12,6 +13,7 @@ import structlog
 from vinted_bot import telemetry
 from vinted_bot.telemetry import errors, recorder
 from vinted_bot.telemetry.scrub import MAX_LENGTH, scrub
+from vinted_bot.telemetry.service import asyncio_errors
 
 # --- Scrubbing --------------------------------------------------------------------------
 
@@ -224,3 +226,24 @@ def test_warnings_are_counted_by_name_and_errors_reported(logged: Any) -> None:
     assert [r.properties["where"] for r in reports] == ["poll.malformed_response", "poller.crashed"]
     assert reports[0].properties["$exception_list"][0]["type"] == "poll.malformed_response"
     assert reports[1].properties["$exception_list"][0]["type"] == "RuntimeError"
+
+
+def test_windows_closing_a_dropped_connection_is_not_an_error() -> None:
+    recorder.activate()
+    loop = asyncio.new_event_loop()
+    try:
+        asyncio_errors(
+            loop,
+            {
+                "message": "Exception in callback "
+                "_ProactorBasePipeTransport._call_connection_lost(None)",
+                "exception": ConnectionAbortedError(10053, "connection aborted"),
+            },
+        )
+        asyncio_errors(
+            loop, {"message": "Task exception was never retrieved", "exception": OSError()}
+        )
+    finally:
+        loop.close()
+
+    assert [r.properties["where"] for r in recorder.take_events()] == ["asyncio"]

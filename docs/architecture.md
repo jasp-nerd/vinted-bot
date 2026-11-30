@@ -140,8 +140,11 @@ searches matched it.
 
 This is also where rate limits are respected. One worker per destination, sending one thing
 at a time, in the order things were found. It is slower than firing everything at once, which
-is the point: platforms remember who floods them. Quiet hours work here too: a held alert is
-queued with a time before which it may not be claimed.
+is the point: platforms remember who floods them. An alert gets a few tries before it is
+given up on, and only a real failure uses one: being asked to wait (a 429), or waiting
+behind one that failed, does not, so a busy setup that keeps meeting Telegram's limits loses
+nothing to them. Alerts that wait too long expire instead. Quiet hours work here too: a held
+alert is queued with a time before which it may not be claimed.
 
 ## Deciding what is new
 

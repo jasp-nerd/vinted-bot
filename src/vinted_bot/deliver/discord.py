@@ -28,6 +28,7 @@ whole address blocked — so a webhook that answers 404 is switched off rather t
 
 from __future__ import annotations
 
+import dataclasses
 import re
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -677,6 +678,7 @@ class DiscordSender:
         return SendResult(
             delivered=result.delivered + retried.delivered,
             retry=retried.retry,
+            held=retried.held,
             retry_after_s=retried.retry_after_s,
             permanent_error=retried.permanent_error,
             error=retried.error,
@@ -702,7 +704,8 @@ class DiscordSender:
             return (
                 SendResult(
                     delivered=delivered,
-                    retry=[] if result.permanent_error else [*result.retry, *untried],
+                    retry=[] if result.permanent_error else result.retry,
+                    held=[] if result.permanent_error else [*result.held, *untried],
                     retry_after_s=result.retry_after_s,
                     permanent_error=result.permanent_error,
                     error=result.error,
@@ -742,11 +745,8 @@ class DiscordSender:
             )
             log.warning("discord.rate_limited", retry_after_s=retry_after, is_global=is_global)
             return (
-                SendResult(
-                    delivered=[],
-                    retry=outbox_ids,
-                    retry_after_s=retry_after,
-                    error="rate limited by Discord",
+                dataclasses.replace(
+                    SendResult.slow_down(outbox_ids, "rate limited by Discord", retry_after),
                     pause_all_for_s=retry_after if is_global else None,
                 ),
                 False,
@@ -769,10 +769,12 @@ class DiscordSender:
             # Our payload is wrong. Retrying an identical payload will fail identically,
             # and each attempt spends the allowance that protects everything else.
             body = response.text[:400]
-            log.error("discord.rejected_payload", body=body)
             rejected_v2 = bool(payload.get("flags", 0) & IS_COMPONENTS_V2) and (
                 "components" in body or "flags" in body
             )
+            if not rejected_v2:
+                # A refused Components V2 message is sent again as embeds, and says so.
+                log.error("discord.rejected_payload", error=body)
             return (
                 SendResult(
                     delivered=[], retry=[], error=f"Discord rejected the message: {body[:200]}"

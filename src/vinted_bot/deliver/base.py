@@ -15,6 +15,11 @@ class SendResult:
 
     delivered: list[int] = field(default_factory=list)
     retry: list[int] = field(default_factory=list)
+    # Back in the queue without counting as a try: never sent because something before
+    # them in the batch stopped it, or turned away only because the server asked us to
+    # wait (a 429). Counting those gave up on alerts nothing was wrong with; the outbox's
+    # expiry still bounds how long they wait.
+    held: list[int] = field(default_factory=list)
     retry_after_s: float | None = None
     permanent_error: str | None = None
     error: str | None = None
@@ -37,6 +42,11 @@ class SendResult:
         cls, outbox_ids: list[int], error: str, retry_after_s: float | None = None
     ) -> SendResult:
         return cls(delivered=[], retry=outbox_ids, retry_after_s=retry_after_s, error=error)
+
+    @classmethod
+    def slow_down(cls, outbox_ids: list[int], error: str, retry_after_s: float) -> SendResult:
+        """The server asked us to wait (a 429): nothing wrong with these, try again later."""
+        return cls(delivered=[], held=outbox_ids, retry_after_s=retry_after_s, error=error)
 
     @classmethod
     def gone(cls, reason: str) -> SendResult:

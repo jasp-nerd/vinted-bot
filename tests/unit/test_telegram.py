@@ -8,6 +8,7 @@ from typing import Any
 
 import httpx
 import pytest
+import structlog
 
 from tests.unit.sending import Recorder, bare, fast_bucket, notification, telegram_length
 from vinted_bot.deliver.base import SenderConfigError
@@ -420,6 +421,37 @@ async def test_a_malformed_caption_is_not_retried_as_text() -> None:
     assert (len(recorder.requests), result.delivered, result.retry) == (1, [], [])
 
 
+async def test_a_photo_that_falls_back_fine_is_not_reported_as_an_error() -> None:
+    recorder = Recorder(bad_request("Bad Request: failed to get HTTP URL content"))
+
+    with structlog.testing.capture_logs() as events:
+        await sender(recorder).send([notification(1)])
+
+    assert [e["event"] for e in events if e["log_level"] == "error"] == []
+
+
+async def test_a_refusal_is_reported_with_what_telegram_said() -> None:
+    recorder = Recorder(bad_request("Bad Request: can't parse entities"))
+
+    with structlog.testing.capture_logs() as events:
+        await sender(recorder).send([notification(1)])
+
+    errors = [e for e in events if e["log_level"] == "error"]
+    assert [(e["event"], e["error"]) for e in errors] == [
+        ("telegram.rejected_payload", "Bad Request: can't parse entities")
+    ]
+
+
+async def test_listings_after_a_rate_limit_wait_without_spending_a_try() -> None:
+    recorder = Recorder(
+        httpx.Response(429, json={"ok": False, "parameters": {"retry_after": 3}}),
+    )
+
+    result = await sender(recorder).send([notification(1), notification(2)])
+
+    assert (result.retry, result.held) == ([], [1, 2])
+
+
 # --- Bursts ----------------------------------------------------------------------------
 
 
@@ -518,7 +550,7 @@ async def test_telegram_rate_limits_are_honoured_exactly() -> None:
 
     result = await sender(recorder).send([notification(1)])
 
-    assert (result.retry_after_s, result.retry) == (7.0, [1])
+    assert (result.retry_after_s, result.held) == (7.0, [1])
 
 
 async def test_an_unreadable_reply_is_retried() -> None:

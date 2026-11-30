@@ -328,6 +328,19 @@ class Telemetry:
 def asyncio_errors(loop: asyncio.AbstractEventLoop, context: dict[str, Any]) -> None:
     """The event loop's handler for errors nothing awaited: report, then log as usual."""
     exc = context.get("exception")
+    if _closing_a_dropped_connection(context):
+        return
     if isinstance(exc, BaseException):
         recorder.capture_exception(exc, where="asyncio", handled=False)
     loop.default_exception_handler(context)
+
+
+def _closing_a_dropped_connection(context: dict[str, Any]) -> bool:
+    """Windows' event loop failing to close a connection the other side already dropped.
+
+    A browser leaving the dashboard mid-request is enough. The connection is gone either
+    way; Python's own handler would print a traceback that says nothing to anyone.
+    """
+    return isinstance(context.get("exception"), OSError) and "_call_connection_lost" in str(
+        context.get("message", "")
+    )
