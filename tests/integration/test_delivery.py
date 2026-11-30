@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import time
 from decimal import Decimal
 from typing import Any
@@ -19,7 +20,8 @@ from vinted_bot.db import Database
 from vinted_bot.db.repo import STATUS_NOTICES_KEEP, Query, Repo
 from vinted_bot.deliver.dispatcher import MAX_ATTEMPTS, Dispatcher, Routing
 from vinted_bot.telemetry import recorder
-from vinted_bot.vinted.models import Item
+from vinted_bot.vinted.errors import BlockedError
+from vinted_bot.vinted.models import Item, ItemSnapshot
 
 
 def listing(item_id: int) -> Item:
@@ -296,6 +298,62 @@ async def test_a_telegram_destination_without_a_token_is_reported_not_retried(
     destination = await repo.get_destination(destination_id)
     assert destination is not None
     assert destination.active is False
+
+
+async def test_all_photos_are_read_once_and_kept_with_the_listing(
+    repo: Repo, settings: Settings
+) -> None:
+    query = await a_search(repo)
+    destination_id = await repo.add_destination(
+        kind="telegram", name="Me", config={"chat_id": "123", "style": "gallery"}
+    )
+    await managed.set_telegram_token(repo, "111111:" + "a" * 35)
+    await repo.record_new_items(query, [listing(1)], [destination_id])
+    photos = tuple(f"https://images1.vinted.net/1-{n}.jpeg" for n in range(3))
+    pages: list[int] = []
+
+    async def item_snapshot(tld: str, item_id: int) -> ItemSnapshot:
+        pages.append(item_id)
+        return ItemSnapshot(item_id=item_id, tld=tld, status="available", photo_urls=photos)
+
+    endpoint = FakeEndpoint()
+    dispatcher = Dispatcher(
+        repo=repo,
+        settings=settings,
+        stop=asyncio.Event(),
+        work_available=asyncio.Event(),
+        client=endpoint.client(),
+        item_snapshot=item_snapshot,
+    )
+
+    assert await dispatcher.drain() == 1
+    stored = await repo._db.fetch_value("SELECT photo_urls_json FROM items WHERE item_id = 1")
+    assert (pages, json.loads(str(stored))) == ([1], list(photos))
+
+
+async def test_a_listing_page_that_cannot_be_read_does_not_hold_the_alert_back(
+    repo: Repo, settings: Settings
+) -> None:
+    query = await a_search(repo)
+    destination_id = await repo.add_destination(
+        kind="telegram", name="Me", config={"chat_id": "123", "style": "gallery"}
+    )
+    await managed.set_telegram_token(repo, "111111:" + "a" * 35)
+    await repo.record_new_items(query, [listing(1)], [destination_id])
+
+    async def refused(tld: str, item_id: int) -> ItemSnapshot:
+        raise BlockedError("vinted.fr refused the page")
+
+    dispatcher = Dispatcher(
+        repo=repo,
+        settings=settings,
+        stop=asyncio.Event(),
+        work_available=asyncio.Event(),
+        client=FakeEndpoint().client(),
+        item_snapshot=refused,
+    )
+
+    assert await dispatcher.drain() == 1
 
 
 async def _outbox_row(repo: Repo) -> Any:

@@ -17,6 +17,7 @@ import contextlib
 import dataclasses
 import json
 import time
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import Any
 
@@ -31,11 +32,20 @@ from vinted_bot.deliver.base import Sender, SenderConfigError, SendResult, parse
 from vinted_bot.deliver.discord import DiscordSender
 from vinted_bot.deliver.ntfy import NtfySender
 from vinted_bot.deliver.ratelimit import Gate, TokenBucket
-from vinted_bot.deliver.telegram import ChatMoved, TelegramSender
+from vinted_bot.deliver.telegram import AllPhotos, ChatMoved, TelegramSender
 from vinted_bot.deliver.webhook import WebhookSender
 from vinted_bot.log import get_logger
+from vinted_bot.vinted.errors import VintedError
+from vinted_bot.vinted.models import ItemSnapshot
 
 log = get_logger(__name__)
+
+# Reads a listing back from its page (VintedClient.item_snapshot).
+ItemSnapshotReader = Callable[[str, int], Awaitable[ItemSnapshot]]
+
+# How long an alert for a place set to All photos waits for the listing's page. Longer,
+# and it goes with the one photo search gave: a late alert costs more than a photo.
+ALL_PHOTOS_WAIT_S = 5.0
 
 # Give up on a notification after this many tries. Anything still failing is a
 # configuration problem, not bad luck.
@@ -170,6 +180,7 @@ def build_sender(
     telegram_token: str | None,
     dashboard_url: str | None,
     on_chat_moved: ChatMoved | None = None,
+    all_photos: AllPhotos | None = None,
 ) -> Sender:
     """The sender for a destination, or SenderConfigError saying what is missing.
 
@@ -192,6 +203,7 @@ def build_sender(
                 dashboard_url=dashboard_url,
                 client=client,
                 on_chat_moved=on_chat_moved,
+                all_photos=all_photos,
             )
         case "webhook":
             return WebhookSender(config, client=client)
@@ -214,8 +226,10 @@ class Dispatcher:
         stop: asyncio.Event,
         work_available: asyncio.Event,
         client: httpx.AsyncClient | None = None,
+        item_snapshot: ItemSnapshotReader | None = None,
     ) -> None:
         self._repo = repo
+        self._item_snapshot = item_snapshot
         self._settings = settings
         self._stop = stop
         self._work = work_available
@@ -453,6 +467,27 @@ class Dispatcher:
         )
         return False
 
+    async def _all_photos(self, notification: PendingNotification) -> tuple[str, ...]:
+        """Every photo of a listing, from its page, for a place set to All photos.
+
+        Kept with the listing, so a retry or a second place costs no second page load. A
+        page that cannot be read in time is no reason to hold the alert back.
+        """
+        item = notification.item
+        if self._item_snapshot is None:
+            return ()
+        try:
+            async with asyncio.timeout(ALL_PHOTOS_WAIT_S):
+                snapshot = await self._item_snapshot(item.tld, item.item_id)
+        except (VintedError, TimeoutError) as exc:
+            telemetry.count("all_photos_failed")
+            log.info("alert.all_photos_unavailable", item_id=item.item_id, error=str(exc))
+            return ()
+        telemetry.count("all_photos_loaded")
+        if len(snapshot.photo_urls) > 1:
+            await self._repo.set_item_photos(item.item_id, snapshot.photo_urls)
+        return snapshot.photo_urls
+
     async def _sender_for(self, destination: Destination) -> Sender:
         # Keyed on the settings too: pairing a Telegram chat rewrites them, and a sender
         # built from the old ones would keep sending nowhere. And on the bot's token,
@@ -475,6 +510,7 @@ class Dispatcher:
             telegram_token=token,
             dashboard_url=dashboard,
             on_chat_moved=self._chat_moved,
+            all_photos=self._all_photos if self._item_snapshot is not None else None,
         )
         self._senders[destination.id] = sender
         self._signatures[destination.id] = signature

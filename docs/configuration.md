@@ -292,7 +292,7 @@ for you:
 | Kind | Fields |
 |---|---|
 | `discord` | `url` (destinations made by 1.x stored it as `webhook_url`, which still works), optionally `style` (`card`, `compact` or `classic`), `mention` (`<@&role id>` for a role, `<@user id>` for a person, `@everyone` or `@here`), `ping_tiers` (which tiers ping the mention; `[steal]` by default, so only steals ping), `silent` (never make a sound), `thread_id`, `username`, `avatar_url` |
-| `telegram` | `chat_id`, optionally `thread_id` for a forum topic (1.x's `message_thread_id` still works), `style` (`photo` or `gallery`), `silent` |
+| `telegram` | `chat_id`, optionally `thread_id` for a forum topic (1.x's `message_thread_id` still works), `style` (`photo`, or `gallery` for every photo, read from the listing's page), `silent` |
 | `ntfy` | `topic` (or a full topic `url`), optionally `server`, `token` and `priority` (1 to 5). While the server's daily limit is reached, the destination is paused and the Alerts page shows why. |
 | `webhook` | `url`, optionally `secret` (signs every request, see below) and `headers` |
 | `apprise` | `urls`: a list of [Apprise](https://github.com/caronc/apprise/wiki) addresses, for email, Slack, Pushover, Gotify, Matrix and the rest. The dashboard builds the email one from an address, a provider and an app password, or from a mail server you name. |

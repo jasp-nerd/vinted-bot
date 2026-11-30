@@ -16,11 +16,13 @@ id kept in its own database. There is no account, and nothing ties the id to you
   access, a password, the Telegram bot).
 - **How it is set up, as counts:** how many searches there are and how often they are
   checked, which Vinted sites they use, which kinds of filter they use (a price limit, a
-  brand, a seller rating: the filter's name, not its value), and how many destinations,
-  watches and blocked sellers there are of each kind.
+  brand, a seller rating: the filter's name, not its value), how many destinations,
+  watches and blocked sellers there are of each kind, and how many Telegram places show
+  all photos.
 - **How it went that day, as totals:** checks that worked or failed and why (a block, a
   rate limit, a network error), listings seen, new and alerted, alerts sent, retried and
-  failed per channel, how long Vinted took to answer, how long an alert took to arrive,
+  failed per channel, how often a listing's page was read for its photos, how long Vinted
+  took to answer, how long an alert took to arrive,
   and how many warnings of each kind the log had.
 - **What was used:** which dashboard pages were opened and which actions were used, by the
   page's name (`/searches/{query_id}/edit`, never the search itself), whether on a phone or

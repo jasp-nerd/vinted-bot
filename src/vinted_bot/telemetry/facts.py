@@ -194,6 +194,12 @@ async def snapshot(repo: Repo, *, timezone: str) -> dict[str, Any]:
         **_searches(queries),
         "destinations": dict(Counter(d.kind for d in destinations if d.active)),
         "destinations_off": sum(1 for d in destinations if not d.active),
+        # The All photos look, new and still being tried out: is anyone using it?
+        "telegram_all_photos": sum(
+            1
+            for d in destinations
+            if d.active and d.kind == "telegram" and d.config.get("style") == "gallery"
+        ),
         "status_alerts": sum(1 for d in destinations if d.notify_status),
         "watches": dict(Counter(w.kind for w in watches if w.active)),
         "blocked_sellers": totals.blocked_sellers,

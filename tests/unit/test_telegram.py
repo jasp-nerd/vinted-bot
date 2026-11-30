@@ -11,6 +11,7 @@ import pytest
 import structlog
 
 from tests.unit.sending import Recorder, bare, fast_bucket, notification, telegram_length
+from vinted_bot.db.repo import PendingNotification
 from vinted_bot.deliver.base import SenderConfigError
 from vinted_bot.deliver.labels import MINUS
 from vinted_bot.deliver.preview import SAMPLE_PHOTOS, sample_notification
@@ -375,6 +376,71 @@ async def test_gallery_style_sends_a_rich_message_with_a_slideshow() -> None:
 
     assert recorder.method() == "sendRichMessage"
     assert recorder.payload()["rich_message"]["html"].startswith("<tg-slideshow><img ")
+
+
+class ListingPages:
+    """Stands in for reading listings' pages: every photo, or nothing when it fails."""
+
+    def __init__(self, photos: tuple[str, ...] = ()) -> None:
+        self.photos = photos
+        self.read: list[int] = []
+
+    async def __call__(self, notification: PendingNotification) -> tuple[str, ...]:
+        self.read.append(notification.item.item_id)
+        return self.photos
+
+
+def all_photos_sender(recorder: Recorder, pages: ListingPages, **config: Any) -> TelegramSender:
+    return TelegramSender(
+        {"chat_id": "123", **config},
+        bot_token="t",
+        client=recorder.client(),
+        bucket=fast_bucket(),
+        all_photos=pages,
+    )
+
+
+def one_photo(item_id: int) -> PendingNotification:
+    """A listing as search shows it now: a single photo."""
+    cover = f"https://images.vinted.net/{item_id}.jpeg"
+    return notification(item_id, photo_url=cover, photo_urls=(cover,))
+
+
+async def test_all_photos_reads_the_listing_page_for_the_rest() -> None:
+    recorder = Recorder()
+    pages = ListingPages(tuple(f"https://images.vinted.net/1-{n}.jpeg" for n in range(3)))
+
+    await all_photos_sender(recorder, pages, style="gallery").send([one_photo(1)])
+
+    assert pages.read == [1]
+    assert recorder.payload()["rich_message"]["html"].count("<img ") == 3
+
+
+async def test_all_photos_sends_the_one_photo_when_the_page_cannot_be_read() -> None:
+    recorder = Recorder()
+
+    result = await all_photos_sender(recorder, ListingPages(), style="gallery").send([one_photo(1)])
+
+    assert result.delivered == [1]
+    assert recorder.payload()["rich_message"]["html"].count("<img ") == 1
+
+
+async def test_the_one_photo_look_reads_no_listing_pages() -> None:
+    pages = ListingPages(("a", "b"))
+
+    await all_photos_sender(Recorder(), pages, style="photo").send([one_photo(1)])
+
+    assert pages.read == []
+
+
+async def test_a_burst_reads_pages_only_for_the_listings_sent_one_by_one() -> None:
+    pages = ListingPages(("a", "b"))
+
+    await all_photos_sender(Recorder(), pages, style="gallery").send(
+        [one_photo(i) for i in range(1, 9)]
+    )
+
+    assert pages.read == [1, 2, 3, 4, 5], "the other three go in one digest"
 
 
 async def test_the_gallery_keeps_title_hashtags_as_text() -> None:
