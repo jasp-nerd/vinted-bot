@@ -325,6 +325,9 @@ class FeedItem:
     typical_price: Decimal | None
     seller_country: str | None
     mark: str | None
+    # The AI's verdict on it ('alert', 'maybe' or 'skip') and its one-sentence reason.
+    ai_decision: str | None = None
+    ai_summary: str | None = None
 
     @property
     def deal_pct(self) -> int | None:
@@ -674,7 +677,8 @@ _FEED_SELECT = (
     "q.color AS feed_query_color, "
     "COALESCE(i.seller_country, sc.country) AS known_seller_country, "
     "CASE WHEN fqi.query_id IS NULL THEN i.typical_price ELSE fqi.typical_price END "
-    "AS feed_typical_price FROM items i "
+    "AS feed_typical_price, v.decision AS ai_decision, "
+    "json_extract(v.verdict_json, '$.summary') AS ai_summary FROM items i "
     "LEFT JOIN item_marks m ON m.item_id = i.item_id "
     "LEFT JOIN seller_cache sc ON sc.seller_id = i.seller_id "
     "LEFT JOIN query_items fqi ON fqi.rowid = ("
@@ -682,6 +686,10 @@ _FEED_SELECT = (
     "  WHERE qi.item_id = i.item_id AND qi.status = 'matched' "
     "  ORDER BY qi.first_seen_at LIMIT 1) "
     "LEFT JOIN queries q ON q.id = fqi.query_id "
+    "LEFT JOIN ai_verdicts v ON v.id = ("
+    "  SELECT qa.ai_verdict_id FROM query_items qa "
+    "  WHERE qa.item_id = i.item_id AND qa.ai_verdict_id IS NOT NULL "
+    "  ORDER BY qa.first_seen_at LIMIT 1) "
 )
 
 # How far under its typical price a find is, as a fraction (as deals.deal_percent counts
@@ -720,6 +728,8 @@ def _feed_item(row: aiosqlite.Row) -> FeedItem:
         # From the listing's own record, or from any seller lookup since.
         seller_country=row["known_seller_country"],
         mark=row["mark"],
+        ai_decision=row["ai_decision"],
+        ai_summary=row["ai_summary"],
     )
 
 
@@ -790,13 +800,18 @@ async def _settle_gate(
         )
         return
     cursor = await conn.execute(
+        "SELECT 1 FROM outbox WHERE kind = 'listing' AND query_id = ? AND item_id = ? "
+        "AND status IN ('sending', 'sent') LIMIT 1",
+        (query_id, item_id),
+    )
+    if await cursor.fetchone() is not None:
+        # Too late: it went out when the hold ran out. The edit says what the AI thought.
+        return
+    await conn.execute(
         "UPDATE outbox SET status = 'cancelled', last_error = 'the AI said it is not a match' "
         "WHERE kind = 'listing' AND query_id = ? AND item_id = ? AND status = 'pending'",
         (query_id, item_id),
     )
-    if cursor.rowcount <= 0:
-        # Too late: it went out when the hold ran out. The edit says what the AI thought.
-        return
     await conn.execute(
         "UPDATE query_items SET status = 'rejected', announced = 0 "
         "WHERE query_id = ? AND item_id = ?",

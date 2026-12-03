@@ -116,6 +116,7 @@ async def _editor(
             "previews": context.previews is not None,
             "builder": context.taxonomy is not None,
             "existing": existing,
+            "ai_ready": context.ai is not None and context.ai.service is not None,
         },
         status_code=status_code,
     )

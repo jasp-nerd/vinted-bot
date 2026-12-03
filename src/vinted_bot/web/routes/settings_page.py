@@ -24,6 +24,7 @@ from vinted_bot.engine import awake, health, self_update
 from vinted_bot.engine.validation import InvalidInputError
 from vinted_bot.telemetry import service as telemetry
 from vinted_bot.web import core, security, views
+from vinted_bot.web.routes.ai import card as ai_card
 from vinted_bot.web.routes.searches import bookmarklet
 
 router = APIRouter()
@@ -132,6 +133,7 @@ async def settings_page(request: Request) -> Response:
                 "on": await telemetry.switched_on(context.settings, repo),
                 "from_env": telemetry.from_environment(context.settings),
             },
+            "ai": await ai_card(request),
         },
         snapshot=snapshot,
     )

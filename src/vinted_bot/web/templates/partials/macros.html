@@ -54,6 +54,7 @@
   <div class="item__body">
     <p class="item__title" title="{{ it.title }}">{{ it.title }}</p>
     {% if it.meta %}<p class="item__meta">{{ it.meta }}</p>{% endif %}
+    {% if it.ai %}<span class="badge badge--{{ it.ai.tone }} item__ai" title="{{ it.ai.summary }}">{{ icon("sparkles") }}{{ it.ai.label }}</span>{% endif %}
     {% if it.deal_pct %}<span class="badge badge--deal item__inline-deal">{{ icon("trending-down") }}{{ it.deal_pct }}% under typical</span>{% endif %}
     <div class="item__prices">
       <span class="item__base"><span>{{ it.price }}</span>{% if it.rating %}<span class="item__seller" title="Seller rating, {{ it.reviews or 0 }} reviews">{{ icon("star") }}{{ "%.1f"|format(it.rating) }}{% if it.reviews %} ({{ it.reviews }}){% endif %}</span>{% endif %}</span>

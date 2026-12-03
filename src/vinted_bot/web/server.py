@@ -64,6 +64,7 @@ from vinted_bot.web.routes import (
     watchlist,
     welcome,
 )
+from vinted_bot.web.routes import ai as ai_settings
 
 log = get_logger(__name__)
 
@@ -194,6 +195,7 @@ def create_app(
         watchlist,
         stats,
         settings_page,
+        ai_settings,
         updating,
         welcome,
     ):

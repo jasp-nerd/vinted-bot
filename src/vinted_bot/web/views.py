@@ -126,6 +126,14 @@ REJECTION_WORDS: dict[str, tuple[str, str]] = {
     "muted": ("Search was muted", "bell-off"),
     "too_old": ("Already old when it showed up", "clock"),
     "no_exchange_rate": ("Couldn't convert its price", "badge-percent"),
+    "ai_skip": ("The AI said it isn't a match", "sparkles"),
+}
+
+# The AI chip on a find: its words and badge colour per decision.
+AI_CHIPS = {
+    "alert": ("AI: match", "ok"),
+    "maybe": ("AI: maybe", "warn"),
+    "skip": ("AI: no match", "bad"),
 }
 
 
@@ -257,7 +265,15 @@ def item_view(entry: FeedItem, now: int) -> dict[str, Any]:
         "seller": item.seller_login,
         "seller_id": item.seller_id,
         "tld": item.tld,
+        "ai": _ai_chip(entry),
     }
+
+
+def _ai_chip(entry: FeedItem) -> dict[str, str] | None:
+    if entry.ai_decision not in AI_CHIPS:
+        return None
+    label, tone = AI_CHIPS[entry.ai_decision]
+    return {"label": label, "tone": tone, "summary": entry.ai_summary or ""}
 
 
 # --- Searches ----------------------------------------------------------------------
