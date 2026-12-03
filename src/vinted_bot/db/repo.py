@@ -1062,12 +1062,17 @@ class Repo:
         Ids are handed out in upload order, so every lower id existed then too. Thinned to
         one step a minute: a coarser step only makes the "already listed by" answer later,
         never earlier, so it can never call a fresh listing old.
+
+        Rows only ever go in with a higher id and a later time, so the newest row holds
+        the latest time too: read through the primary key, not by scanning for MAX(seen_at)
+        on every check.
         """
         at = now if now is not None else int(time.time())
         await self._db.execute(
             "INSERT INTO id_clock (item_id, seen_at) SELECT ?, ? "
             "WHERE ? > COALESCE((SELECT MAX(item_id) FROM id_clock), 0) "
-            "AND ? >= COALESCE((SELECT MAX(seen_at) FROM id_clock), 0) + ?",
+            "AND ? >= COALESCE("
+            "(SELECT seen_at FROM id_clock ORDER BY item_id DESC LIMIT 1), 0) + ?",
             (item_id, at, item_id, at, _ID_CLOCK_STEP_S),
         )
 
