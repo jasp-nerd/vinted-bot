@@ -220,7 +220,7 @@
     <div class="modal__body stack">
       <div class="field"><label class="label" for="ps-new">New password</label>
         <div class="row" style="flex-wrap:nowrap"><input class="input grow code-input" id="ps-new" name="new_password" type="text" autocomplete="new-password" autocapitalize="off" spellcheck="false" value="{{ suggested_password }}"><button class="btn btn--secondary" type="button" data-copy-input="ps-new">{{ ui.icon("copy", "i-sm") }}Copy</button></div>
-        <p class="help">We made one up; type your own if you like, at least 8 characters. Write it down now: it isn't shown again.</p></div>
+        <p class="help">We made one up; type your own if you like, at least {{ min_password }} characters. Write it down now: it isn't shown again.</p></div>
       <p class="help help--error" data-form-error hidden></p>
     </div>
     <div class="modal__foot"><button class="btn btn--secondary" type="button" data-close>Cancel</button><button class="btn btn--primary" type="submit">Set password</button></div>

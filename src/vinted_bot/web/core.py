@@ -116,7 +116,13 @@ def static(path: str) -> str:
 TEMPLATES = Jinja2Templates(directory=str(HERE / "templates"))
 TEMPLATES.env.trim_blocks = True
 TEMPLATES.env.lstrip_blocks = True
-TEMPLATES.env.globals.update(url=url, static=static, money=views.money, support_links=support.links)
+TEMPLATES.env.globals.update(
+    url=url,
+    static=static,
+    money=views.money,
+    support_links=support.links,
+    min_password=security.MIN_PASSWORD_LENGTH,
+)
 TEMPLATES.env.filters["tojson_attr"] = json.dumps
 
 
