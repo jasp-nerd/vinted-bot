@@ -129,8 +129,13 @@ class Database:
 
         Recording an item and queueing its notifications has to be all-or-nothing;
         otherwise a crash mid-write either drops the alert or replays it.
+
+        Begun IMMEDIATE, so the write lock is held from the first statement: a check made
+        at the start (is this link already watched?) still holds when the write lands,
+        even with the CLI writing to the same file from another process.
         """
         async with self._write_lock:
+            await self._live.execute("BEGIN IMMEDIATE")
             try:
                 yield self._live
             except BaseException:

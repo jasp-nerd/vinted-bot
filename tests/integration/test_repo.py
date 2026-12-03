@@ -123,6 +123,52 @@ async def test_a_duplicate_keeps_the_resale_maths(repo: Repo) -> None:
     assert copy is not None and (copy.resale_price, copy.resale_fee_pct) == (Decimal("60.00"), 10)
 
 
+async def test_a_duplicate_that_fails_halfway_leaves_no_copy_behind(
+    repo: Repo, db: Database
+) -> None:
+    """Written in three steps, a crash after the first left an unpaused copy with no
+    routes, which sends to every place there is."""
+    query = await add(repo)
+    destination_id = await repo.add_destination(kind="webhook", name="t", config={"url": "x"})
+    await repo.route(query.id, destination_id)
+    await db.execute(
+        "CREATE TRIGGER fail_routes BEFORE INSERT ON query_destinations "
+        "BEGIN SELECT RAISE(ABORT, 'disk full'); END"
+    )
+
+    with pytest.raises(Exception, match="disk full"):
+        await repo.duplicate_query(query.id)
+
+    assert [q.id for q in await repo.list_queries()] == [query.id]
+
+
+async def test_a_duplicate_is_paused_from_the_start(repo: Repo) -> None:
+    query = await add(repo)
+
+    copy_id = await repo.duplicate_query(query.id)
+
+    copy = await repo.get_query(copy_id or 0)
+    assert copy is not None and copy.paused
+
+
+async def test_switching_a_place_off_and_dropping_its_queue_happen_together(
+    repo: Repo, db: Database
+) -> None:
+    destination_id = await repo.add_destination(kind="webhook", name="t", config={"url": "x"})
+    await db.execute(
+        "CREATE TRIGGER fail_cancel BEFORE UPDATE ON outbox "
+        "BEGIN SELECT RAISE(ABORT, 'disk full'); END"
+    )
+    query = await add(repo)
+    await repo.record_new_items(query, [listing(1)], [destination_id])
+
+    with pytest.raises(Exception, match="disk full"):
+        await repo.deactivate_destination(destination_id, "gone")
+
+    destination = await repo.get_destination(destination_id)
+    assert destination is not None and destination.active
+
+
 async def test_muting_a_search_records_until_when(repo: Repo) -> None:
     query = await add(repo)
 

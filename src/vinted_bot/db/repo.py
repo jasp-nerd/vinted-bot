@@ -749,21 +749,26 @@ class Repo:
         `filters` takes any other `Query` field by name — include_terms, regex,
         quiet_start and the rest — so callers name what they set and nothing else.
         """
-        if (existing := await self.find_query_by_url(url)) is not None:
-            raise DuplicateSearchError(existing)
-        return await self._insert_query(
-            name=name,
-            url=url,
-            tld=tld,
-            params=params,
-            poll_interval_s=poll_interval_s,
-            banned_keywords=banned_keywords,
-            max_total_price=max_total_price,
-            **filters,
-        )
+        async with self._db.transaction() as conn:
+            # In the same transaction as the insert, so a second copy of the app (or the
+            # CLI) adding the same link at the same moment cannot slip in between.
+            if (existing := await self.find_query_by_url(url)) is not None:
+                raise DuplicateSearchError(existing)
+            return await self._insert_query(
+                conn,
+                name=name,
+                url=url,
+                tld=tld,
+                params=params,
+                poll_interval_s=poll_interval_s,
+                banned_keywords=banned_keywords,
+                max_total_price=max_total_price,
+                **filters,
+            )
 
     async def _insert_query(
         self,
+        conn: aiosqlite.Connection,
         *,
         name: str,
         url: str,
@@ -776,6 +781,7 @@ class Repo:
     ) -> int:
         count = int(await self._db.fetch_value("SELECT COUNT(*) FROM queries") or 0)
         filters.setdefault("color", PALETTE[count % len(PALETTE)])
+        paused = bool(filters.pop("paused", False))
         query = _validated(
             Query(
                 id=0,
@@ -784,7 +790,7 @@ class Repo:
                 tld=tld,
                 params=params,
                 poll_interval_s=poll_interval_s,
-                paused=False,
+                paused=paused,
                 banned_keywords=banned_keywords or [],
                 max_total_price=max_total_price,
                 **filters,
@@ -793,13 +799,12 @@ class Repo:
         columns = _query_columns(query)
         now = int(time.time())
         names = [*columns, "created_at", "updated_at"]
-        async with self._db.transaction() as conn:
-            cursor = await conn.execute(
-                f"INSERT INTO queries ({', '.join(names)}) VALUES ({', '.join('?' * len(names))})",
-                (*columns.values(), now, now),
-            )
-            query_id = cursor.lastrowid or 0
-            await conn.execute("INSERT INTO query_state (query_id) VALUES (?)", (query_id,))
+        cursor = await conn.execute(
+            f"INSERT INTO queries ({', '.join(names)}) VALUES ({', '.join('?' * len(names))})",
+            (*columns.values(), now, now),
+        )
+        query_id = cursor.lastrowid or 0
+        await conn.execute("INSERT INTO query_state (query_id) VALUES (?)", (query_id,))
         return query_id
 
     async def update_query(self, query: Query) -> Query:
@@ -852,8 +857,18 @@ class Repo:
         original = await self.get_query(query_id)
         if original is None:
             return None
+        # One transaction: a crash halfway used to leave an unpaused copy with no routes,
+        # which sends to every place there is.
+        async with self._db.transaction() as conn:
+            return await self._insert_copy(conn, original, name)
+
+    async def _insert_copy(
+        self, conn: aiosqlite.Connection, original: Query, name: str | None
+    ) -> int:
         # The one way to watch a link twice: the copy is meant to get different filters.
         copy_id = await self._insert_query(
+            conn,
+            paused=True,
             name=name or f"{original.name} (copy)"[: validation.MAX_NAME_LENGTH],
             url=original.url,
             tld=original.tld,
@@ -883,11 +898,10 @@ class Repo:
             resale_shipping=original.resale_shipping,
             min_margin=original.min_margin,
         )
-        await self.set_paused(copy_id, True)
-        await self._db.execute(
+        await conn.execute(
             "INSERT INTO query_destinations (query_id, destination_id) "
             "SELECT ?, destination_id FROM query_destinations WHERE query_id = ?",
-            (copy_id, query_id),
+            (copy_id, original.id),
         )
         return copy_id
 
@@ -1152,15 +1166,16 @@ class Repo:
         Used when the far end says the target is gone — a deleted webhook, a bot the user
         blocked. Retrying those forever is what gets an address rate-limited or banned.
         """
-        await self._db.execute(
-            "UPDATE destinations SET active = 0, deactivated_reason = ? WHERE id = ?",
-            (reason[:500], destination_id),
-        )
-        await self._db.execute(
-            "UPDATE outbox SET status = 'cancelled', last_error = ? "
-            "WHERE destination_id = ? AND status IN ('pending', 'sending')",
-            (f"destination disabled: {reason[:200]}", destination_id),
-        )
+        async with self._db.transaction() as conn:
+            await conn.execute(
+                "UPDATE destinations SET active = 0, deactivated_reason = ? WHERE id = ?",
+                (reason[:500], destination_id),
+            )
+            await conn.execute(
+                "UPDATE outbox SET status = 'cancelled', last_error = ? "
+                "WHERE destination_id = ? AND status IN ('pending', 'sending')",
+                (f"destination disabled: {reason[:200]}", destination_id),
+            )
 
     async def note_destination_failure(self, destination_id: int) -> None:
         await self._db.execute(
