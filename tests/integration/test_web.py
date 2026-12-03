@@ -1329,6 +1329,39 @@ def test_a_failed_test_send_offers_the_fix(client: TestClient, outgoing: Outgoin
     assert "That didn't arrive" in result.text
 
 
+def test_setup_never_writes_a_place_s_secret_into_a_later_page(
+    client: TestClient, outgoing: Outgoing
+) -> None:
+    """The hidden field carrying the answers held the webhook address, and email
+    passwords, on every page after the one they were typed on."""
+    outgoing.status = 404
+    page = client.post(
+        "/welcome/search",
+        data={
+            "state": json.dumps({"tld": "fr"}),
+            "submitted": "1",
+            "mode": "paste",
+            "link": SEARCH_URL,
+        },
+    )
+    result = client.post(
+        "/welcome/alerts",
+        data={
+            "state": _state_of(page.text),
+            "submitted": "1",
+            "kind": "discord",
+            "discord_url": "discord.com/api/webhooks/1/s3cret-token",
+        },
+    )
+    assert "That didn't arrive" in result.text
+    assert "s3cret-token" not in result.text
+
+    outgoing.status = 204
+    client.post("/welcome/test", data={"state": _state_of(result.text)})
+
+    assert "s3cret-token" in str(outgoing.requests[-1].url)
+
+
 def test_a_missing_link_in_setup_is_shown_beside_the_field(client: TestClient) -> None:
     page = client.post(
         "/welcome/search", data={"state": "{}", "submitted": "1", "mode": "paste", "link": ""}

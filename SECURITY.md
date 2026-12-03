@@ -41,6 +41,9 @@ computer can read its data either way.
 - Sign-in sessions are random tokens kept on the server: signing out revokes them, and
   changing the password signs every browser out. RSS feeds use a separate random key, never
   the password.
+- Webhook links, bot tokens and email passwords are stored as they are, in the database
+  file next to everything else, readable by your user account only on the installers'
+  setups. Pages never carry them back: setup keeps them on the server between steps.
 
 ## What the server fetches on your behalf
 

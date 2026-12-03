@@ -1,11 +1,14 @@
 """The first-run setup: country, a first search, where alerts go, a real test, done.
 
-Answers travel from step to step in one hidden field. The search and the place for alerts
-are stored at the test step, as soon as there is something worth keeping: the last screen
-tells people they can close the tab, and by then their phone is subscribed to a topic
-that has to exist. The ids of what was stored travel along too, so going back and
-changing an answer updates those rows instead of adding a second search. Telegram's
-place exists even earlier: pairing needs a waiting destination for the bot to claim.
+Answers travel from step to step in one hidden field, except the place for alerts'
+address and form, which can hold a secret (a webhook's token, an email password): those
+stay on the server, in app_state with the rest, and are never written into a page.
+The search and the place for alerts are stored at the test step, as soon as there is
+something worth keeping: the last screen tells people they can close the tab, and by then
+their phone is subscribed to a topic that has to exist. The ids of what was stored travel
+along too, so going back and changing an answer updates those rows instead of adding a
+second search. Telegram's place exists even earlier: pairing needs a waiting destination
+for the bot to claim.
 
 The answers are also kept in app_state after every step, and every step that stores or
 sends something answers with a redirect to a page that only reads (post, redirect, get).
@@ -51,12 +54,34 @@ def _parse(raw: Any) -> dict[str, Any]:
     return value if isinstance(value, dict) else {}
 
 
+# The parts of the place for alerts that can hold a secret.
+_PRIVATE = ("config", "form")
+
+
+def _public(state: dict[str, Any]) -> dict[str, Any]:
+    """The answers as a page may carry them: without the place's secrets."""
+    dest = state.get("dest")
+    if not isinstance(dest, dict):
+        return state
+    return {**state, "dest": {k: v for k, v in dest.items() if k not in _PRIVATE}}
+
+
 async def _state(context: core.WebContext, raw: Any) -> dict[str, Any]:
     """The answers a step's form carried, or, when it carried none (a plain load, a
-    reload after a redirect), the ones kept from the last step."""
-    if raw is not None:
-        return _parse(raw)
-    return _parse(await context.repo.get_state_value(_SETUP_KEY))
+    reload after a redirect), the ones kept from the last step. The place's secrets
+    never travel in the form; they come from what was kept."""
+    kept = _parse(await context.repo.get_state_value(_SETUP_KEY))
+    if raw is None:
+        return kept
+    state = _parse(raw)
+    dest, kept_dest = state.get("dest"), kept.get("dest")
+    if (
+        isinstance(dest, dict)
+        and isinstance(kept_dest, dict)
+        and dest.get("kind") == kept_dest.get("kind")
+    ):
+        state["dest"] = {**{k: kept_dest[k] for k in _PRIVATE if k in kept_dest}, **dest}
+    return state
 
 
 async def _keep(context: core.WebContext, state: dict[str, Any]) -> None:
@@ -79,8 +104,8 @@ async def _page(
         template,
         {
             "step": step,
-            "state": state,
-            "state_json": json.dumps(state),
+            "state": _public(state),
+            "state_json": json.dumps(_public(state)),
             "app": None,
             "guess_timezone": await core.needs_timezone(context),
             **extra,
