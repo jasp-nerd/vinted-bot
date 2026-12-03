@@ -13,7 +13,7 @@ from typing import Any
 
 import httpx
 from fastapi import APIRouter, HTTPException, Request
-from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
+from fastapi.responses import HTMLResponse, JSONResponse, Response
 
 from vinted_bot import managed, telemetry
 from vinted_bot.botctl.telegram_bot import create_pairing
@@ -186,10 +186,6 @@ async def ntfy_topic(context: core.WebContext, *, fresh_if_used: bool) -> str:
     return topic
 
 
-def _wants_json(request: Request) -> bool:
-    return "application/json" in request.headers.get("accept", "")
-
-
 @router.post("/destinations")
 async def add_destination(request: Request) -> Response:
     context = core.ctx(request)
@@ -204,10 +200,8 @@ async def add_destination(request: Request) -> Response:
             destinations.check(kind, config, context.http)
             destination_id = await context.repo.add_destination(kind=kind, name=name, config=config)
     except InvalidInputError as exc:
-        return JSONResponse({"ok": False, "field": exc.field, "error": exc.message}, 400)
-    if _wants_json(request):
-        return JSONResponse({"ok": True, "id": destination_id})
-    return RedirectResponse(core.url("alerts"), status_code=303)
+        return core.form_answer(request, core.url("alerts"), error=exc)
+    return core.form_answer(request, core.url("alerts"), done="Saved.", id=destination_id)
 
 
 async def _keep_paired_chat(context: core.WebContext, form: Any) -> int:
@@ -242,14 +236,14 @@ async def set_options(request: Request, destination_id: int) -> Response:
         config = destinations.options(destination.kind, form, destination.config)
         destinations.check(destination.kind, config, context.http)
     except InvalidInputError as exc:
-        return JSONResponse({"ok": False, "field": exc.field, "error": exc.message}, 400)
+        return core.form_answer(request, core.url("alerts"), error=exc)
     await context.repo.update_destination_config(destination_id, config)
     if name is not None and name != destination.name:
         await context.repo.rename_destination(destination_id, name)
     notify = bool(form.get("notify_status"))
     if notify != destination.notify_status:
         await context.repo.set_notify_status(destination_id, notify)
-    return JSONResponse({"ok": True})
+    return core.form_answer(request, core.url("alerts"), done="Saved.")
 
 
 @router.get("/destinations/{destination_id}/preview")

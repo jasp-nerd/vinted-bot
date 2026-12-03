@@ -899,6 +899,33 @@ async def test_an_ntfy_topic_with_spaces_is_refused(client: TestClient, repo: Re
     assert await repo.list_destinations() == []
 
 
+BROWSER_FORM = {"Accept": "text/html,application/xhtml+xml,*/*;q=0.8"}
+
+
+def test_a_form_posted_without_javascript_comes_back_to_the_page(client: TestClient) -> None:
+    """A plain form post got a page of raw JSON back."""
+    response = client.post(
+        "/destinations",
+        data={"kind": "ntfy", "ntfy_topic": "my topic"},
+        headers=BROWSER_FORM,
+        follow_redirects=False,
+    )
+
+    assert (response.status_code, response.headers["location"]) == (303, "/alerts")
+    assert "vs_toast" in response.headers["set-cookie"]
+
+
+def test_a_setting_posted_without_javascript_comes_back_to_settings(client: TestClient) -> None:
+    response = client.post(
+        "/settings",
+        data={"key": "timezone", "value": "Mars/Base"},
+        headers=BROWSER_FORM,
+        follow_redirects=False,
+    )
+
+    assert (response.status_code, response.headers["location"]) == (303, "/settings")
+
+
 async def test_tier_choices_are_saved(client: TestClient, repo: Repo) -> None:
     phone = await repo.add_destination(kind="ntfy", name="Phone", config={"topic": "t"})
 
