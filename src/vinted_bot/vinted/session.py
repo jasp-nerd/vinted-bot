@@ -13,6 +13,7 @@ been alive more than how fast it is used.
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import time
 from dataclasses import dataclass
@@ -44,6 +45,17 @@ LOCALE_COOKIE = "anonymous-iso-locale"
 # answer to that same refusal, so replacing it again would only multiply homepage loads
 # at the worst possible moment.
 _JUST_MINTED_S: Final = 30
+
+
+DIRECT = "direct"
+
+
+def route_of(proxy: str | None) -> str:
+    """How a session's route is stored: a fingerprint of its proxy, never the address
+    itself (a proxy URL often carries a password), or DIRECT."""
+    if proxy is None:
+        return DIRECT
+    return hashlib.sha256(proxy.encode()).hexdigest()[:16]
 
 
 @dataclass(slots=True)
@@ -262,10 +274,11 @@ class SessionManager:
     async def _save(self, session: Session) -> None:
         await self._db.execute(
             "INSERT INTO sessions (tld, cookies_json, user_agent, created_at, last_used_at, "
-            "request_count) VALUES (?, ?, ?, ?, ?, ?) "
+            "request_count, route) VALUES (?, ?, ?, ?, ?, ?, ?) "
             "ON CONFLICT(tld) DO UPDATE SET cookies_json = excluded.cookies_json, "
             "user_agent = excluded.user_agent, created_at = excluded.created_at, "
-            "last_used_at = excluded.last_used_at, request_count = excluded.request_count",
+            "last_used_at = excluded.last_used_at, request_count = excluded.request_count, "
+            "route = excluded.route",
             (
                 session.tld,
                 json.dumps(session.cookies),
@@ -273,16 +286,37 @@ class SessionManager:
                 session.created_at,
                 int(time.time()),
                 session.request_count,
+                route_of(session.proxy),
             ),
         )
 
+    def _proxy_for(self, route: str | None) -> tuple[bool, str | None]:
+        """The proxy a stored route stands for: (found, proxy or None for direct).
+
+        Not found when that proxy is no longer configured, or the route was never stored
+        while proxies are in use: replaying the cookie another way is what to avoid.
+        """
+        if route == DIRECT:
+            return True, None
+        if route is None:
+            return not self._proxies.enabled, None
+        for proxy in self._proxies.proxies:
+            if route_of(proxy) == route:
+                return True, proxy
+        return False, None
+
     async def _load(self, tld: str) -> Session | None:
         row = await self._db.fetch_one(
-            "SELECT cookies_json, user_agent, created_at, request_count FROM sessions "
+            "SELECT cookies_json, user_agent, created_at, request_count, route FROM sessions "
             "WHERE tld = ?",
             (tld,),
         )
         if row is None:
+            return None
+        found, proxy = self._proxy_for(row["route"])
+        if not found:
+            log.info("session.route_gone", tld=tld)
+            await self._db.execute("DELETE FROM sessions WHERE tld = ?", (tld,))
             return None
 
         try:
@@ -301,4 +335,5 @@ class SessionManager:
             identity=hdr.identity_for_user_agent(row["user_agent"]),
             created_at=int(row["created_at"]),
             request_count=int(row["request_count"]),
+            proxy=proxy,
         )
