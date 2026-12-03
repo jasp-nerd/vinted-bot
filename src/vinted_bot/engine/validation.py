@@ -39,6 +39,10 @@ MAX_NOTES_LENGTH = 2_000
 MAX_RATING = 5.0
 
 QUIET_MODES = ("hold", "drop", "silent")
+# What the AI does with a search's finds: nothing, add its verdict to the alert, or hold the
+# alert a few seconds for the verdict and drop it on "skip".
+AI_MODES = ("off", "annotate", "gate")
+MAX_WISH_LENGTH = 1_000
 
 _HHMM = re.compile(r"^([01]?\d|2[0-3]):([0-5]\d)$")
 _COLOR = re.compile(r"^#?([0-9a-fA-F]{6})$")
@@ -259,6 +263,19 @@ def parse_notes(value: str | None) -> str | None:
     if len(notes) > MAX_NOTES_LENGTH:
         raise InvalidInputError("notes", f"Keep notes under {MAX_NOTES_LENGTH} characters.")
     return notes or None
+
+
+def parse_ai(wish: str | None, mode: str | None) -> tuple[str | None, str]:
+    """A search's wish for the AI, in the buyer's own words, and what the AI does with it."""
+    text = (wish or "").strip()
+    if len(text) > MAX_WISH_LENGTH:
+        raise InvalidInputError("ai_wish", f"Keep the wish under {MAX_WISH_LENGTH} characters.")
+    chosen = mode or "off"
+    if chosen not in AI_MODES:
+        raise InvalidInputError("ai_mode", "Choose off, add a verdict, or only alert on a match.")
+    if chosen != "off" and not text:
+        raise InvalidInputError("ai_wish", "Write what you are looking for, so the AI can judge.")
+    return text or None, chosen
 
 
 def parse_timezone(value: str) -> str:

@@ -26,11 +26,13 @@ from collections.abc import Awaitable, Callable
 import httpx
 
 from vinted_bot import control, instance, shortcuts, telemetry
+from vinted_bot.ai.hub import AiHub
 from vinted_bot.config import MAX_BACKOFF_S, Settings
 from vinted_bot.db import Database, apply_pending
 from vinted_bot.db.repo import Query, Repo
 from vinted_bot.deliver.dispatcher import Dispatcher
 from vinted_bot.engine import awake, rates, self_update, updates, wakeups
+from vinted_bot.engine.ai import AiRunner
 from vinted_bot.engine.health import Heartbeat
 from vinted_bot.engine.poller import Poller
 from vinted_bot.engine.watchdog import Watchdog
@@ -152,6 +154,15 @@ class Application:
                     item_snapshot=client.item_snapshot,
                     seller_items=client.seller_items,
                 )
+                # Off until a model is connected in Settings; see ai/ and engine/ai.py.
+                ai_hub = AiHub(repo, http)
+                await ai_hub.load()
+                ai_runner = AiRunner(
+                    repo=repo,
+                    hub=ai_hub,
+                    item_snapshot=client.item_snapshot,
+                    work_available=self._work_available,
+                )
 
                 await self._starting(repo, updater)
 
@@ -161,11 +172,13 @@ class Application:
                         tg.create_task(watchdog.run(), name="watchdog")
                         tg.create_task(heartbeat.run(), name="heartbeat")
                         tg.create_task(watcher.run(), name="watcher")
+                        tg.create_task(ai_runner.run(self._stop), name="ai")
                         self._start_chores(
                             tg, repo, http, updater=updater, dispatcher=dispatcher, usage=usage
                         )
                         tg.create_task(
-                            self._supervise(tg, repo, client, sessions), name="supervisor"
+                            self._supervise(tg, repo, client, sessions, ai_runner),
+                            name="supervisor",
                         )
 
                         tg.create_task(self._run_telegram_bot(repo), name="telegram-bot")
@@ -173,7 +186,12 @@ class Application:
                             taxonomy = Taxonomy(sessions, repo)
                             tg.create_task(
                                 self._run_web(
-                                    repo, taxonomy, client, watcher.available_kinds, updater
+                                    repo,
+                                    taxonomy,
+                                    client,
+                                    watcher.available_kinds,
+                                    updater,
+                                    ai=ai_hub,
                                 ),
                                 name="web",
                             )
@@ -241,11 +259,12 @@ class Application:
         repo: Repo,
         client: VintedClient,
         sessions: SessionManager,
+        ai: AiRunner,
     ) -> None:
         """Keep one running task per active search."""
         while not self._stop.is_set():
             try:
-                await self._reconcile(tg, repo, client, sessions)
+                await self._reconcile(tg, repo, client, sessions, ai)
             except Exception as exc:
                 log.exception("supervisor.failed", error=str(exc))
 
@@ -261,6 +280,7 @@ class Application:
         repo: Repo,
         client: VintedClient,
         sessions: SessionManager,
+        ai: AiRunner,
     ) -> None:
         queries = {query.id: query for query in await repo.list_queries(include_paused=False)}
 
@@ -301,6 +321,7 @@ class Application:
                 seller_lookup=client.seller,
                 start_delay_s=delay,
                 woke=self._woke,
+                ai=ai,
             )
             self._poller_tasks[query_id] = tg.create_task(
                 self._guard(poller, repo), name=f"poll:{query_id}"
@@ -399,6 +420,8 @@ class Application:
         client: VintedClient,
         watch_kinds: frozenset[str],
         updater: self_update.Updater,
+        *,
+        ai: AiHub,
     ) -> None:
         # Imported here so CLI commands that never serve the dashboard skip loading FastAPI.
         from vinted_bot.web.server import serve  # noqa: PLC0415
@@ -413,6 +436,7 @@ class Application:
                 watch_kinds=watch_kinds,
                 updater=updater,
                 telegram_token_changed=self._telegram_token_changed,
+                ai=ai,
             )
         except Exception as exc:
             log.exception("web.failed", error=str(exc))

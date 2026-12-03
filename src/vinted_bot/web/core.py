@@ -25,6 +25,7 @@ from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Resp
 from fastapi.templating import Jinja2Templates
 
 from vinted_bot import __version__, control, network
+from vinted_bot.ai.hub import AiHub
 from vinted_bot.config import Settings, in_container
 from vinted_bot.db.repo import Repo
 from vinted_bot.engine import awake, health, updates
@@ -71,6 +72,8 @@ class WebContext:
     # failed, if it did.
     listening_on: str | None = None
     listen_error: str | None = None
+    # The AI connection: the running app's, or one loaded when the dashboard starts.
+    ai: AiHub | None = None
 
 
 def ctx(request: Request) -> WebContext:

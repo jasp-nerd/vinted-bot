@@ -27,6 +27,7 @@ from vinted_bot import telemetry
 from vinted_bot.config import MAX_BACKOFF_S, Settings
 from vinted_bot.db.repo import Query, QueryState, RejectedListing, Repo
 from vinted_bot.engine import dedup, filters, quiet, rates, wakeups
+from vinted_bot.engine.ai import GATE_WAIT_S, AiRunner
 from vinted_bot.engine.health import INVALID_SEARCH
 from vinted_bot.log import get_logger
 from vinted_bot.vinted.client import PER_PAGE, VintedClient
@@ -126,8 +127,10 @@ class Poller:
         start_delay_s: float = 0.0,
         rng: random.Random | None = None,
         woke: asyncio.Event | None = None,
+        ai: AiRunner | None = None,
     ) -> None:
         self.query = query
+        self._ai = ai
         self._repo = repo
         self._client = client
         self._sessions = sessions
@@ -481,6 +484,7 @@ class Poller:
         self._apply_mute(verdicts)
         hold_until, silent = await self._apply_quiet_hours(verdicts)
         destination_ids = await self._repo.destination_ids_for_query(self.query.id)
+        ai, gate_until = self._ai_for_check()
         await self._repo.record_new_items(
             self.query,
             verdicts.matched,
@@ -492,7 +496,13 @@ class Poller:
             hold_until=hold_until,
             silent=silent,
             keep_raw=self._settings.keep_raw_json,
+            ai_pending=ai is not None,
+            gate_until=gate_until,
         )
+        # After the alerts are safely queued: the AI adds to them, never holds them up
+        # beyond the gate's few seconds.
+        if ai is not None:
+            await ai.submit_all(self.query, verdicts.announce, typical)
         if waits or carried:
             await self._repo.save_seller_waits(self.query.id, waits)
         return len(verdicts.announce) if destination_ids else 0
@@ -636,6 +646,15 @@ class Poller:
                 hint="seller country and rating filters need seller lookups, which this "
                 "build cannot do yet; listings are passed through unjudged",
             )
+
+    def _ai_for_check(self) -> tuple[AiRunner | None, int | None]:
+        """The AI, if this search's finds are to be judged, and until when a gated search
+        holds its alerts for the verdict."""
+        if self._ai is None or not self._ai.wanted(self.query):
+            return None, None
+        if self.query.ai_mode != "gate":
+            return self._ai, None
+        return self._ai, int(time.time()) + GATE_WAIT_S
 
     def _apply_mute(self, verdicts: _Verdicts) -> None:
         """Announce nothing while the search is muted; log what was held back and why."""
