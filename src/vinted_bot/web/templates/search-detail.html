@@ -28,7 +28,7 @@
 
 <div class="card" style="margin-bottom:28px">
   <div class="card__body" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:16px 28px;padding:18px 20px">
-    <div class="stack" style="gap:6px"><span class="t-sm">Looks for</span><span class="t-ink">{{ s.summary }}</span></div>
+    <div class="stack" style="gap:6px"><span class="t-sm">Looks for</span><span class="t-ink">{{ s.summary }}</span>{% if query.wants_ai %}<span class="t-sm" title="{{ query.ai_wish }}">{{ ui.icon("sparkles", "i-xs") }} AI {{ "only lets matches through" if query.ai_mode == "gate" else "adds its verdict to alerts" }}</span>{% endif %}</div>
     <div class="stack" style="gap:6px"><span class="t-sm">Sends to</span><span class="srow__dest meta" style="font-size:14px;color:var(--c-ink)">{% for k in s.dests %}<span{% if s.dest_off[loop.index0] %} class="is-off"{% endif %}>{{ ui.dest_icon(k) }}{{ s.dest_names[loop.index0] }}{% if s.dest_off[loop.index0] %} (turned off, <a href="{{ url('alerts') }}">fix it on Alerts</a>){% endif %}</span>{% else %}<span>Only this page</span>{% endfor %}</span>{% if s.routes_all and s.dests %}<span class="t-sm">Every place you've added, because none is picked.</span>{% endif %}</div>
     <div class="stack" style="gap:6px"><span class="t-sm">Quiet hours</span><span class="t-ink">{{ quiet or "None" }}</span><a class="t-sm" href="{{ rss }}">RSS feed of this search</a></div>
   </div>

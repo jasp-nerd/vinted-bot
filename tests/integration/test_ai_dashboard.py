@@ -232,3 +232,13 @@ async def test_a_find_the_ai_skipped_says_why_on_its_search(client: TestClient, 
     page = client.get(f"/searches/{query_id}").text
 
     assert "The AI said it isn" in page
+
+
+async def test_a_search_with_a_wish_says_what_the_ai_does_with_it(
+    client: TestClient, repo: Repo
+) -> None:
+    query_id = await _judged(repo, "alert", "Fits the wish.", gate=True)
+
+    page = client.get(f"/searches/{query_id}").text
+
+    assert "AI only lets matches through" in page
