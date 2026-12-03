@@ -399,6 +399,13 @@ def listing_call(listing: ListingView, options: TelegramOptions, *, rich: bool =
     return photo_call(listing, options)
 
 
+def chat_bucket(is_group: bool) -> TokenBucket:
+    """The pace for one chat, by Telegram's per-chat limits."""
+    if is_group:
+        return TokenBucket(GROUP_PER_S, capacity=3)
+    return TokenBucket(PRIVATE_PER_S, capacity=2)
+
+
 class TelegramSender:
     """Posts listings to one Telegram chat, group, or forum topic."""
 
@@ -412,9 +419,12 @@ class TelegramSender:
         dashboard_url: str | None = None,
         client: httpx.AsyncClient | None = None,
         bucket: TokenBucket | None = None,
+        bot_bucket: TokenBucket | None = None,
         on_chat_moved: ChatMoved | None = None,
         all_photos: AllPhotos | None = None,
     ) -> None:
+        """`bucket` paces this chat (shared by every place in the same chat, its forum
+        topics included); `bot_bucket` paces the whole bot, charged once per request."""
         self._options = TelegramOptions.from_config(config)
         self._on_chat_moved = on_chat_moved
         self._all_photos = all_photos
@@ -423,8 +433,8 @@ class TelegramSender:
         self._rich = True
         self._client = client or httpx.AsyncClient(timeout=20.0)
         self._owns_client = client is None
-        rate = GROUP_PER_S if self._options.is_group else PRIVATE_PER_S
-        self._bucket = bucket or TokenBucket(rate, capacity=3 if self._options.is_group else 2)
+        self._bucket = bucket or chat_bucket(self._options.is_group)
+        self._bot_bucket = bot_bucket
 
     @property
     def max_batch(self) -> int:
@@ -522,6 +532,8 @@ class TelegramSender:
         self, method: str, params: dict[str, Any], outbox_ids: list[int]
     ) -> tuple[SendResult, str]:
         await self._bucket.acquire()
+        if self._bot_bucket is not None:
+            await self._bot_bucket.acquire()
         try:
             response = await self._client.post(f"{API_ROOT}/bot{self._token}/{method}", json=params)
         except httpx.HTTPError as exc:

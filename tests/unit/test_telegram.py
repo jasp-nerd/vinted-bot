@@ -13,8 +13,10 @@ import structlog
 from tests.unit.sending import Recorder, bare, fast_bucket, notification, telegram_length
 from vinted_bot.db.repo import PendingNotification
 from vinted_bot.deliver.base import SenderConfigError
+from vinted_bot.deliver.dispatcher import TelegramBuckets
 from vinted_bot.deliver.labels import MINUS
 from vinted_bot.deliver.preview import SAMPLE_PHOTOS, sample_notification
+from vinted_bot.deliver.ratelimit import TokenBucket
 from vinted_bot.deliver.telegram import TelegramSender
 
 OK = httpx.Response(200, json={"ok": True})
@@ -625,3 +627,45 @@ async def test_an_unreadable_reply_is_retried() -> None:
     result = await sender(recorder).send([notification(1)])
 
     assert result.retry == [1]
+
+
+# --- Pacing -------------------------------------------------------------------------
+
+
+class CountingBucket(TokenBucket):
+    def __init__(self) -> None:
+        super().__init__(1000.0, capacity=1000.0)
+        self.taken = 0
+
+    async def acquire(self, tokens: float = 1.0) -> float:
+        self.taken += 1
+        return await super().acquire(tokens)
+
+
+async def test_the_bot_wide_budget_is_charged_per_message_not_per_listing() -> None:
+    """A digest of several listings is one message; it was charged as one per listing."""
+    recorder = Recorder()
+    bot = CountingBucket()
+    telegram = TelegramSender(
+        {"chat_id": "123"},
+        bot_token="t",
+        client=recorder.client(),
+        bucket=fast_bucket(),
+        bot_bucket=bot,
+    )
+
+    await telegram.send([notification(n) for n in range(1, 11)])
+
+    assert bot.taken == len(recorder.requests) < 10
+
+
+def test_two_topics_of_one_group_share_the_group_s_pace() -> None:
+    """A bucket per place let two forum topics send twice what the group allows."""
+    buckets = TelegramBuckets()
+    group = {"chat_id": "-1001", "chat_type": "supergroup"}
+
+    first = buckets.for_chat({**group, "thread_id": "2"})
+    second = buckets.for_chat({**group, "thread_id": "7"})
+
+    assert first is second
+    assert buckets.for_chat({"chat_id": "42"}) is not first
