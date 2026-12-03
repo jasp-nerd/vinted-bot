@@ -93,6 +93,8 @@ def push(
     )
     lines = [
         first,
+        listing.ai_line,
+        listing.ai_warning,
         " · ".join(value for _, value in listing.facts),
         " · ".join(p for p in (listing.seller_login, listing.rating) if p),
         f"{listing.flag} {listing.site} · {listing.search_name}".strip(),

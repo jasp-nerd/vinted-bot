@@ -80,7 +80,32 @@ def item_json(notification: PendingNotification) -> dict[str, Any]:
         # Quiet hours in silent mode, or a tier the destination takes without a sound: a
         # receiver that makes noise should not for this one.
         "silent": notification.silent,
+        # --- added with the AI verdict; null without one ---
+        "ai": _ai(notification.ai_verdict),
     }
+
+
+def _ai(stored: dict[str, Any] | None) -> dict[str, Any] | None:
+    """The AI's verdict, when the search has one and it arrived before the alert left."""
+    if not stored:
+        return None
+    return {key: stored.get(key) for key in _AI_FIELDS}
+
+
+# The parts of a verdict a receiver can act on; the model's own bookkeeping stays home.
+_AI_FIELDS = (
+    "decision",
+    "summary",
+    "reasons",
+    "fair_price_low",
+    "fair_price_high",
+    "currency",
+    "price_label",
+    "red_flags",
+    "ask_seller",
+    "language",
+    "model",
+)
 
 
 def payload(batch: list[PendingNotification]) -> dict[str, Any]:

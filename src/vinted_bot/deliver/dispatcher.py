@@ -28,7 +28,7 @@ from vinted_bot.config import Settings
 from vinted_bot.db.repo import Destination, PendingNotification, Repo, StatusNotice
 from vinted_bot.deals import DEAL_PCT, STEAL_PCT, TIERS, Tier, deal_percent, tier_for
 from vinted_bot.deliver.apprise import AppriseSender
-from vinted_bot.deliver.base import Sender, SenderConfigError, SendResult, parse_tiers
+from vinted_bot.deliver.base import Editor, Sender, SenderConfigError, SendResult, parse_tiers
 from vinted_bot.deliver.discord import DiscordSender
 from vinted_bot.deliver.ntfy import NtfySender
 from vinted_bot.deliver.ratelimit import Gate, TokenBucket
@@ -348,7 +348,9 @@ class Dispatcher:
             return 0
 
         claimed = await self._repo.claim_batch(destination_id, sender.max_batch)
-        batch = await self._drop_unwanted(claimed, destination.config, routing)
+        await self._send_edits(sender, [n for n in claimed if n.kind == "ai_update"])
+        alerts = [n for n in claimed if n.kind != "ai_update"]
+        batch = await self._drop_unwanted(alerts, destination.config, routing)
         if not batch:
             return 0
 
@@ -367,7 +369,7 @@ class Dispatcher:
             self._discord_gate.close_for(result.pause_all_for_s)
             log.warning("discord.global_pause", seconds=round(result.pause_all_for_s, 1))
 
-        await self._repo.mark_sent(result.delivered)
+        await self._repo.mark_sent(result.delivered, result.refs)
         if result.delivered:
             await self._repo.reset_destination_failures(destination_id)
             _count_delivered(sender.kind, batch, set(result.delivered))
@@ -403,6 +405,35 @@ class Dispatcher:
 
         await self._requeue(destination_id, sender.kind, batch, result, handled)
         return len(result.delivered)
+
+    async def _send_edits(self, sender: Sender, edits: list[PendingNotification]) -> None:
+        """Redraw sent alerts with the AI's verdict that arrived after them.
+
+        An edit is a nicety on an alert that already arrived: one that cannot be made (a
+        digest, a platform without edits) is set aside, one that fails is tried a few
+        times, and neither counts against the destination.
+        """
+        for edit in edits:
+            if edit.reply_ref is None or not isinstance(sender, Editor):
+                await self._repo.mark_cancelled([edit.outbox_id], "the alert cannot be edited")
+                continue
+            try:
+                result = await sender.edit(edit)
+            except Exception as exc:
+                # Same reason as for alerts in _serve: a sender raising must not strand it.
+                log.exception("dispatcher.sender_crashed", destination_id=edit.destination_id)
+                result = SendResult.transient([edit.outbox_id], f"{type(exc).__name__}: {exc}")
+            if result.delivered:
+                await self._repo.mark_sent(result.delivered)
+                telemetry.count("ai_edits_sent")
+            elif (result.retry or result.held) and edit.attempts + 1 < MAX_ATTEMPTS:
+                delay = min(result.retry_after_s or 1.0, MAX_RETRY_DELAY_S)
+                await self._repo.mark_retry(
+                    [edit.outbox_id], delay_s=delay, error=result.error or "edit failed"
+                )
+            else:
+                log.info("alert.edit_failed", outbox_id=edit.outbox_id, error=result.error)
+                await self._repo.mark_failed([edit.outbox_id], result.error or "edit failed")
 
     async def _requeue(
         self,

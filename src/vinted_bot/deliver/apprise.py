@@ -71,6 +71,8 @@ def message(listing: ListingView, *, links_written_out: bool = False) -> tuple[s
             if part
         ),
         listing.price_note,
+        f"**{escape_markdown(listing.ai_line)}**" if listing.ai_line else None,
+        escape_markdown(listing.ai_warning) if listing.ai_warning else None,
         " · ".join(escape_markdown(value) for _, value in listing.facts),
         " · ".join(p for p in (seller, listing.rating) if p),
         f"{listing.flag} {listing.site} · {escape_markdown(listing.search_name)}".strip(),

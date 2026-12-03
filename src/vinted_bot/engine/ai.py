@@ -17,6 +17,7 @@ from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass
 from decimal import Decimal
 
+from vinted_bot import telemetry
 from vinted_bot.ai.hub import AiHub
 from vinted_bot.ai.judge import wish_hash
 from vinted_bot.db.repo import CachedVerdict, Query, Repo
@@ -132,9 +133,11 @@ class AiRunner:
             verdict = None
         if verdict is None:
             # The service already said why in its own log line.
+            telemetry.count("ai_failed")
             await self._repo.ai_failed(query.id, item.item_id, gate=gate)
             self._wake()
             return
+        telemetry.count(f"ai_{verdict.decision}")
         stored = CachedVerdict(verdict.model, verdict.decision, verdict.model_dump(mode="json"))
         await self._repo.ai_record(
             query.id,
