@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 import sqlite3
+import time
 from collections.abc import Callable
 
 import httpx
@@ -71,6 +72,45 @@ async def test_a_locked_database_skips_a_beat_instead_of_killing_the_process(
         blocker.close()
 
     assert await repo.get_state_value("heartbeat_at") is None
+
+
+async def _a_search_last_checked(repo: Repo, db: Database, seconds_ago: int) -> None:
+    query_id = await repo.add_query(
+        name="s",
+        url="https://www.vinted.fr/catalog?search_text=x",
+        tld="fr",
+        params={},
+        poll_interval_s=60,
+    )
+    await db.execute(
+        "UPDATE query_state SET last_polled_at = ? WHERE query_id = ?",
+        (int(time.time()) - seconds_ago, query_id),
+    )
+
+
+async def test_a_heartbeat_is_not_written_while_every_search_is_stuck(
+    repo: Repo, db: Database
+) -> None:
+    """The heartbeat ran on its own, so Docker and healthchecks.io stayed green while
+    every search loop was wedged."""
+    await repo.set_healthcheck_url("https://hc-ping.com/abc")
+    await _a_search_last_checked(repo, db, seconds_ago=7200)
+    http, seen = recording_client(lambda _: httpx.Response(200))
+
+    await Heartbeat(repo, asyncio.Event(), http=http, started_at=0).beat()
+
+    assert await repo.get_state_value("heartbeat_at") is None
+    assert seen == []
+
+
+async def test_a_search_that_checked_lately_keeps_the_heartbeat_going(
+    repo: Repo, db: Database
+) -> None:
+    await _a_search_last_checked(repo, db, seconds_ago=30)
+
+    await Heartbeat(repo, asyncio.Event(), started_at=0).beat()
+
+    assert await health.is_alive(repo)
 
 
 def release(tag: str) -> Callable[[httpx.Request], httpx.Response]:

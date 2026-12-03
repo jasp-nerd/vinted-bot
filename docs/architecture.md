@@ -19,7 +19,8 @@ and every extra moving part is another thing that can be broken at three in the 
 
    watcher     re-reads watched listings and sellers on a slow shared budget
    watchdog    reads state across searches, spots a frozen catalog
-   heartbeat   writes a timestamp the health check reads, pings an uptime URL if set
+   heartbeat   while searches are being checked, writes a timestamp the health check
+               reads and pings an uptime URL if set
    web         the dashboard over the same database, on by default
    bot         optional Telegram commands for the paired chat
 ```
