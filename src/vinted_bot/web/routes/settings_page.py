@@ -15,7 +15,7 @@ from typing import Any
 from zoneinfo import ZoneInfo, available_timezones
 
 from fastapi import APIRouter, Request
-from fastapi.responses import JSONResponse, Response
+from fastapi.responses import Response
 
 from vinted_bot import control, instance
 from vinted_bot.config import DASHBOARD_MANAGED, Settings, in_container
@@ -24,6 +24,7 @@ from vinted_bot.engine import awake, health, self_update
 from vinted_bot.engine.validation import InvalidInputError
 from vinted_bot.telemetry import service as telemetry
 from vinted_bot.web import core, security, views
+from vinted_bot.web.routes.ai import card as ai_card
 from vinted_bot.web.routes.searches import bookmarklet
 
 router = APIRouter()
@@ -132,6 +133,7 @@ async def settings_page(request: Request) -> Response:
                 "on": await telemetry.switched_on(context.settings, repo),
                 "from_env": telemetry.from_environment(context.settings),
             },
+            "ai": await ai_card(request),
         },
         snapshot=snapshot,
     )
@@ -245,10 +247,10 @@ async def save_setting(request: Request) -> Response:
             case "healthcheck_url":
                 await repo.set_healthcheck_url(_with_scheme(value.strip()) or None)
             case _:
-                return JSONResponse({"ok": False, "error": "Unknown setting."}, status_code=400)
+                raise InvalidInputError(key, "Unknown setting.")
     except InvalidInputError as exc:
-        return JSONResponse({"ok": False, "field": key, "error": exc.message}, status_code=400)
-    return JSONResponse({"ok": True})
+        return core.form_answer(request, "/settings", error=InvalidInputError(key, exc.message))
+    return core.form_answer(request, "/settings", done="Saved.")
 
 
 @router.post("/settings/stop")

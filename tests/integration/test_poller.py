@@ -359,6 +359,49 @@ async def test_a_response_that_is_not_a_catalog_is_reported_not_announced(
     assert not work.is_set()
 
 
+async def test_an_endpoint_that_is_gone_backs_off_instead_of_asking_every_check(
+    transport: ScriptedTransport, repo: Repo, settings: Settings, db: Any
+) -> None:
+    poller, _ = await make_poller(transport, repo, settings, db=db)
+    transport.queue_status(404, "")
+
+    delay = await poller.tick()
+
+    assert delay > poller.query.poll_interval_s * 1.5
+    assert (await repo.get_state(poller.query.id)).last_status == "api_changed"
+
+
+async def test_a_search_vinted_keeps_refusing_is_paused_and_the_person_told(
+    transport: ScriptedTransport, repo: Repo, settings: Settings, db: Any
+) -> None:
+    """A 400 used to be retried at the normal pace forever, every few seconds."""
+    poller, _ = await make_poller(transport, repo, settings, db=db)
+    destination_id = await repo.add_destination(kind="webhook", name="t", config={"url": "x"})
+    await repo.set_notify_status(destination_id, True)
+    for _ in range(3):
+        transport.queue_status(400, '{"message": "bad catalog_ids"}')
+
+    delays = [await poller.tick() for _ in range(3)]
+
+    assert delays[0] > poller.query.poll_interval_s * 1.5
+    query = await repo.get_query(poller.query.id)
+    assert query is not None and query.paused
+    notices = await repo.due_status_notices(now=int(time.time()) + 1)
+    assert [notice.destination_id for notice in notices] == [destination_id]
+
+
+async def test_one_refusal_of_a_search_does_not_pause_it(
+    transport: ScriptedTransport, repo: Repo, settings: Settings, db: Any
+) -> None:
+    poller, _ = await make_poller(transport, repo, settings, db=db)
+    transport.queue_status(400, "")
+
+    await poller.tick()
+
+    query = await repo.get_query(poller.query.id)
+    assert query is not None and not query.paused
+
+
 async def test_listings_over_the_total_price_limit_are_skipped(
     transport: ScriptedTransport,
     repo: Repo,

@@ -116,3 +116,13 @@ def test_a_blank_resale_fee_means_none() -> None:
 def test_impossible_resale_fees_are_refused(typed: str) -> None:
     with pytest.raises(InvalidInputError):
         validation.parse_fee_pct(typed)
+
+
+def test_an_ai_mode_needs_a_wish_to_judge_by() -> None:
+    with pytest.raises(validation.InvalidInputError) as caught:
+        validation.parse_ai("  ", "gate")
+    assert caught.value.field == "ai_wish"
+
+
+def test_a_wish_without_a_mode_is_kept_for_later() -> None:
+    assert validation.parse_ai(" Air Max 90, size 42 ", None) == ("Air Max 90, size 42", "off")

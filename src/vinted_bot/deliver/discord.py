@@ -146,6 +146,9 @@ class Message:
 
     payload: dict[str, Any]
     outbox_ids: list[int]
+    # A message about one listing, which an AI verdict arriving later can redraw. Digests
+    # and stacks are about several and stay as they were sent.
+    editable: bool = False
 
 
 def _parse_mention(raw: Any) -> tuple[str | None, dict[str, list[str]] | None]:
@@ -294,9 +297,21 @@ def _small_print(listing: ListingView) -> str:
     return "\n".join(f"-# {line}" for line in lines if line)
 
 
+def _ai_text(listing: ListingView) -> str | None:
+    """The AI's verdict in bold, and its red flag as subtext; None without a verdict."""
+    lines = []
+    if listing.ai_line:
+        lines.append(f"**{escape(listing.ai_line)}**")
+    if listing.ai_warning:
+        lines.append(f"-# {escape(listing.ai_warning)}")
+    return "\n".join(lines) or None
+
+
 def card(listing: ListingView, *, photos: int = GALLERY_PHOTOS) -> dict[str, Any]:
     """The full listing card: one container, built from top to bottom."""
     children: list[dict[str, Any]] = [_text(first_line(listing))]
+    if ai := _ai_text(listing):
+        children.append(_text(ai))
     if listing.photos:
         shown = listing.photos[:photos] if len(listing.photos) > 1 else listing.photos[:1]
         children.append(
@@ -328,6 +343,7 @@ def _row_text(listing: ListingView, *, link_title: bool) -> str:
         third.append(f"[{listing.labels.message}]({_link(listing.message_url)})")
     lines = [
         first_line(listing, link_title=link_title),
+        _ai_text(listing),
         " · ".join(part for part in second if part),
         f"-# {' · '.join(part for part in third if part)}",
     ]
@@ -419,7 +435,11 @@ def _prefix_first_text(component: dict[str, Any], prefix: str) -> tuple[dict[str
 
 
 def _v2_message(
-    containers: list[dict[str, Any]], listings: list[ListingView], options: DiscordOptions
+    containers: list[dict[str, Any]],
+    listings: list[ListingView],
+    options: DiscordOptions,
+    *,
+    digest: bool = False,
 ) -> Message:
     silent = options.silent or all(listing.silent for listing in listings)
     ping = options.pings_for(listings)
@@ -430,7 +450,11 @@ def _v2_message(
         components[0], _ = _prefix_first_text(components[0], options.mention)
     flags = IS_COMPONENTS_V2 | (SUPPRESS_NOTIFICATIONS if silent else 0)
     payload = _envelope(options, ping=ping) | {"flags": flags, "components": components}
-    return Message(payload, [listing.outbox_id for listing in listings])
+    return Message(
+        payload,
+        [listing.outbox_id for listing in listings],
+        editable=len(listings) == 1 and not digest,
+    )
 
 
 def _fits(containers: list[dict[str, Any]], options: DiscordOptions) -> bool:
@@ -468,7 +492,7 @@ def v2_messages(listings: list[ListingView], options: DiscordOptions) -> list[Me
 
 def _digests(listings: list[ListingView], options: DiscordOptions) -> list[Message]:
     return [
-        _v2_message([digest(chunk)], chunk, options)
+        _v2_message([digest(chunk)], chunk, options, digest=True)
         for chunk in (
             listings[start : start + DIGEST_BATCH]
             for start in range(0, len(listings), DIGEST_BATCH)
@@ -536,8 +560,9 @@ def _embed_card(listing: ListingView, options: DiscordOptions) -> list[dict[str,
     }
     if listing.search_url:
         embed["author"]["url"] = listing.search_url
-    if listing.price_note:
-        embed["description"] = f"-# {listing.price_note}"
+    description = [_ai_text(listing), f"-# {listing.price_note}" if listing.price_note else None]
+    if any(description):
+        embed["description"] = "\n".join(line for line in description if line)[:4096]
     if listing.photos:
         embed["image"] = {"url": listing.photos[0]}
     extras = [
@@ -605,6 +630,7 @@ def classic_messages(listings: list[ListingView], options: DiscordOptions) -> li
                 _classic_payload([listing], options, first_line(listing))
                 | {"embeds": _embed_card(listing, options), "components": [_buttons(listing)]},
                 [listing.outbox_id],
+                editable=True,
             )
             for listing in listings
         ]
@@ -676,6 +702,7 @@ class DiscordSender:
         rest = [listing for listing in listings if listing.outbox_id not in result.delivered]
         retried, _ = await self._send_all(classic_messages(rest, self._options))
         return SendResult(
+            refs=result.refs | retried.refs,
             delivered=result.delivered + retried.delivered,
             retry=retried.retry,
             held=retried.held,
@@ -693,10 +720,13 @@ class DiscordSender:
         Components V2 specifically.
         """
         delivered: list[int] = []
+        refs: dict[int, str] = {}
         for index, message in enumerate(messages):
             result, rejected = await self._post(message.payload, message.outbox_ids)
             if result.delivered:
                 delivered.extend(result.delivered)
+                if message.editable:
+                    refs.update(result.refs)
                 continue
             untried = [i for later in messages[index + 1 :] for i in later.outbox_ids]
             if rejected:
@@ -710,10 +740,11 @@ class DiscordSender:
                     permanent_error=result.permanent_error,
                     error=result.error,
                     pause_all_for_s=result.pause_all_for_s,
+                    refs=refs,
                 ),
                 rejected,
             )
-        return SendResult.ok(delivered), False
+        return SendResult(delivered=delivered, refs=refs), False
 
     async def send_status(self, message: str) -> str | None:
         if self._v2:
@@ -724,17 +755,53 @@ class DiscordSender:
         result, _ = await self._post(status_classic(message, self._options), [])
         return result.failure
 
+    async def edit(self, notification: PendingNotification) -> SendResult:
+        """Redraw a sent alert with what is known now: the AI's verdict.
+
+        In the style it was sent in, which `reply_ref` records: a message sent as embeds
+        stays embeds even if this place has since moved on to cards.
+        """
+        style, _, message_id = (notification.reply_ref or "").partition(":")
+        listing = view(notification, dashboard_url=self._dashboard_url)
+        if style == "v2":
+            [message] = v2_messages([listing], self._options)
+        else:
+            [message] = classic_messages([listing], self._options)
+        # An edit keeps the sender's name and picture, and cannot change how it notified.
+        payload = {
+            key: value
+            for key, value in message.payload.items()
+            if key not in {"username", "avatar_url", "flags"}
+        }
+        if style == "v2":
+            payload["flags"] = IS_COMPONENTS_V2
+        result, _ = await self._request(
+            "PATCH", f"{self._url}/messages/{message_id}", payload, [listing.outbox_id]
+        )
+        return result
+
     async def _post(
         self, payload: dict[str, Any], outbox_ids: list[int]
     ) -> tuple[SendResult, bool]:
+        result, rejected = await self._request("POST", self._url, payload, outbox_ids)
+        return result, rejected
+
+    async def _request(
+        self, method: str, url: str, payload: dict[str, Any], outbox_ids: list[int]
+    ) -> tuple[SendResult, bool]:
         await self._bucket.acquire()
+        # `wait` makes Discord answer a new message with the message, whose id an edit
+        # needs; without it the answer is an empty 204.
+        params = self._params | ({"wait": "true"} if method == "POST" else {})
         try:
-            response = await self._client.post(self._url, params=self._params, json=payload)
+            response = await self._client.request(method, url, params=params, json=payload)
         except httpx.HTTPError as exc:
             return SendResult.transient(outbox_ids, f"could not reach Discord: {exc}"), False
 
         if response.is_success:
-            return SendResult.ok(outbox_ids), False
+            return SendResult(
+                delivered=outbox_ids, refs=self._refs(payload, response, outbox_ids)
+            ), False
 
         if response.status_code == HTTPStatus.TOO_MANY_REQUESTS:
             retry_after = _retry_after(response)
@@ -783,6 +850,22 @@ class DiscordSender:
             )
 
         return SendResult.transient(outbox_ids, f"Discord answered {response.status_code}"), False
+
+    @staticmethod
+    def _refs(
+        payload: dict[str, Any], response: httpx.Response, outbox_ids: list[int]
+    ) -> dict[int, str]:
+        """What to call a message about one listing: its style and Discord's id."""
+        if len(outbox_ids) != 1:
+            return {}
+        try:
+            message_id = response.json().get("id")
+        except (ValueError, AttributeError):
+            return {}
+        if not isinstance(message_id, str):
+            return {}
+        style = "v2" if payload.get("flags", 0) & IS_COMPONENTS_V2 else "classic"
+        return {outbox_ids[0]: f"{style}:{message_id}"}
 
     async def aclose(self) -> None:
         if self._owns_client:

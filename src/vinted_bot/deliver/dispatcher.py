@@ -28,11 +28,17 @@ from vinted_bot.config import Settings
 from vinted_bot.db.repo import Destination, PendingNotification, Repo, StatusNotice
 from vinted_bot.deals import DEAL_PCT, STEAL_PCT, TIERS, Tier, deal_percent, tier_for
 from vinted_bot.deliver.apprise import AppriseSender
-from vinted_bot.deliver.base import Sender, SenderConfigError, SendResult, parse_tiers
+from vinted_bot.deliver.base import Editor, Sender, SenderConfigError, SendResult, parse_tiers
 from vinted_bot.deliver.discord import DiscordSender
 from vinted_bot.deliver.ntfy import NtfySender
 from vinted_bot.deliver.ratelimit import Gate, TokenBucket
-from vinted_bot.deliver.telegram import AllPhotos, ChatMoved, TelegramSender
+from vinted_bot.deliver.telegram import (
+    AllPhotos,
+    ChatMoved,
+    TelegramOptions,
+    TelegramSender,
+    chat_bucket,
+)
 from vinted_bot.deliver.webhook import WebhookSender
 from vinted_bot.log import get_logger
 from vinted_bot.vinted.errors import VintedError
@@ -173,6 +179,27 @@ async def move_telegram_chat(repo: Repo, old: str, new: str) -> None:
             log.info("telegram.destination_moved", destination_id=destination.id, chat_id=new)
 
 
+@dataclass
+class TelegramBuckets:
+    """Telegram's limits, shared the way Telegram counts them.
+
+    Per chat, not per place: two forum topics of one group are one chat to Telegram, and
+    a bucket each let them send twice what the group allows. And across the whole bot,
+    charged per request: a digest of eight listings is one message.
+    """
+
+    bot: TokenBucket = dataclasses.field(
+        default_factory=lambda: TokenBucket(TELEGRAM_GLOBAL_PER_S, capacity=TELEGRAM_GLOBAL_PER_S)
+    )
+    chats: dict[str, TokenBucket] = dataclasses.field(default_factory=dict)
+
+    def for_chat(self, config: dict[str, Any]) -> TokenBucket:
+        chat_id = str(config.get("chat_id") or "")
+        if chat_id not in self.chats:
+            self.chats[chat_id] = chat_bucket(TelegramOptions.from_config(config).is_group)
+        return self.chats[chat_id]
+
+
 def build_sender(
     destination: Destination,
     client: httpx.AsyncClient,
@@ -181,6 +208,7 @@ def build_sender(
     dashboard_url: str | None,
     on_chat_moved: ChatMoved | None = None,
     all_photos: AllPhotos | None = None,
+    telegram_buckets: TelegramBuckets | None = None,
 ) -> Sender:
     """The sender for a destination, or SenderConfigError saying what is missing.
 
@@ -197,11 +225,14 @@ def build_sender(
                     "a Telegram destination exists but no bot token is set; add it on the "
                     "Alerts page"
                 )
+            buckets = telegram_buckets or TelegramBuckets()
             return TelegramSender(
                 config,
                 bot_token=telegram_token,
                 dashboard_url=dashboard_url,
                 client=client,
+                bucket=buckets.for_chat(config),
+                bot_bucket=buckets.bot,
                 on_chat_moved=on_chat_moved,
                 all_photos=all_photos,
             )
@@ -238,7 +269,7 @@ class Dispatcher:
         self._senders: dict[int, Sender] = {}
         self._signatures: dict[int, str] = {}
         self._discord_gate = Gate()
-        self._telegram_budget = TokenBucket(TELEGRAM_GLOBAL_PER_S, capacity=TELEGRAM_GLOBAL_PER_S)
+        self._telegram = TelegramBuckets()
 
     async def run(self, idle_interval_s: float = 2.0) -> None:
         """Deliver whatever is queued, then wait to be told there is more."""
@@ -317,22 +348,28 @@ class Dispatcher:
             return 0
 
         claimed = await self._repo.claim_batch(destination_id, sender.max_batch)
-        batch = await self._drop_unwanted(claimed, destination.config, routing)
+        await self._send_edits(sender, [n for n in claimed if n.kind == "ai_update"])
+        alerts = [n for n in claimed if n.kind != "ai_update"]
+        batch = await self._drop_unwanted(alerts, destination.config, routing)
         if not batch:
             return 0
 
-        if sender.kind == "telegram":
-            # One bot token serves every Telegram destination, so the shared budget is
-            # spent here rather than inside the sender.
-            await self._telegram_budget.acquire(len(batch))
-
-        result = await sender.send(batch)
+        try:
+            result = await sender.send(batch)
+        except Exception as exc:
+            # A sender that raises instead of answering (an Apprise plugin, a bug) has still
+            # claimed the batch. Left as it was, the rows stayed "sending" until the next
+            # restart and expired unsent; this counts as a failed try instead.
+            log.exception("dispatcher.sender_crashed", destination_id=destination_id)
+            result = SendResult.transient(
+                [n.outbox_id for n in batch], f"{type(exc).__name__}: {exc}"
+            )
 
         if result.pause_all_for_s:
             self._discord_gate.close_for(result.pause_all_for_s)
             log.warning("discord.global_pause", seconds=round(result.pause_all_for_s, 1))
 
-        await self._repo.mark_sent(result.delivered)
+        await self._repo.mark_sent(result.delivered, result.refs)
         if result.delivered:
             await self._repo.reset_destination_failures(destination_id)
             _count_delivered(sender.kind, batch, set(result.delivered))
@@ -368,6 +405,35 @@ class Dispatcher:
 
         await self._requeue(destination_id, sender.kind, batch, result, handled)
         return len(result.delivered)
+
+    async def _send_edits(self, sender: Sender, edits: list[PendingNotification]) -> None:
+        """Redraw sent alerts with the AI's verdict that arrived after them.
+
+        An edit is a nicety on an alert that already arrived: one that cannot be made (a
+        digest, a platform without edits) is set aside, one that fails is tried a few
+        times, and neither counts against the destination.
+        """
+        for edit in edits:
+            if edit.reply_ref is None or not isinstance(sender, Editor):
+                await self._repo.mark_cancelled([edit.outbox_id], "the alert cannot be edited")
+                continue
+            try:
+                result = await sender.edit(edit)
+            except Exception as exc:
+                # Same reason as for alerts in _serve: a sender raising must not strand it.
+                log.exception("dispatcher.sender_crashed", destination_id=edit.destination_id)
+                result = SendResult.transient([edit.outbox_id], f"{type(exc).__name__}: {exc}")
+            if result.delivered:
+                await self._repo.mark_sent(result.delivered)
+                telemetry.count("ai_edits_sent")
+            elif (result.retry or result.held) and edit.attempts + 1 < MAX_ATTEMPTS:
+                delay = min(result.retry_after_s or 1.0, MAX_RETRY_DELAY_S)
+                await self._repo.mark_retry(
+                    [edit.outbox_id], delay_s=delay, error=result.error or "edit failed"
+                )
+            else:
+                log.info("alert.edit_failed", outbox_id=edit.outbox_id, error=result.error)
+                await self._repo.mark_failed([edit.outbox_id], result.error or "edit failed")
 
     async def _requeue(
         self,
@@ -511,6 +577,7 @@ class Dispatcher:
             dashboard_url=dashboard,
             on_chat_moved=self._chat_moved,
             all_photos=self._all_photos if self._item_snapshot is not None else None,
+            telegram_buckets=self._telegram,
         )
         self._senders[destination.id] = sender
         self._signatures[destination.id] = signature

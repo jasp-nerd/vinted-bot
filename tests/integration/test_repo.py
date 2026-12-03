@@ -123,6 +123,52 @@ async def test_a_duplicate_keeps_the_resale_maths(repo: Repo) -> None:
     assert copy is not None and (copy.resale_price, copy.resale_fee_pct) == (Decimal("60.00"), 10)
 
 
+async def test_a_duplicate_that_fails_halfway_leaves_no_copy_behind(
+    repo: Repo, db: Database
+) -> None:
+    """Written in three steps, a crash after the first left an unpaused copy with no
+    routes, which sends to every place there is."""
+    query = await add(repo)
+    destination_id = await repo.add_destination(kind="webhook", name="t", config={"url": "x"})
+    await repo.route(query.id, destination_id)
+    await db.execute(
+        "CREATE TRIGGER fail_routes BEFORE INSERT ON query_destinations "
+        "BEGIN SELECT RAISE(ABORT, 'disk full'); END"
+    )
+
+    with pytest.raises(Exception, match="disk full"):
+        await repo.duplicate_query(query.id)
+
+    assert [q.id for q in await repo.list_queries()] == [query.id]
+
+
+async def test_a_duplicate_is_paused_from_the_start(repo: Repo) -> None:
+    query = await add(repo)
+
+    copy_id = await repo.duplicate_query(query.id)
+
+    copy = await repo.get_query(copy_id or 0)
+    assert copy is not None and copy.paused
+
+
+async def test_switching_a_place_off_and_dropping_its_queue_happen_together(
+    repo: Repo, db: Database
+) -> None:
+    destination_id = await repo.add_destination(kind="webhook", name="t", config={"url": "x"})
+    await db.execute(
+        "CREATE TRIGGER fail_cancel BEFORE UPDATE ON outbox "
+        "BEGIN SELECT RAISE(ABORT, 'disk full'); END"
+    )
+    query = await add(repo)
+    await repo.record_new_items(query, [listing(1)], [destination_id])
+
+    with pytest.raises(Exception, match="disk full"):
+        await repo.deactivate_destination(destination_id, "gone")
+
+    destination = await repo.get_destination(destination_id)
+    assert destination is not None and destination.active
+
+
 async def test_muting_a_search_records_until_when(repo: Repo) -> None:
     query = await add(repo)
 
@@ -761,3 +807,30 @@ async def test_dont_show_again_is_remembered(repo: Repo) -> None:
     await repo.opt_out_of_support_card()
 
     assert (await repo.support_state()).opted_out
+
+
+# --- The finds grid's order ----------------------------------------------------------------
+
+
+async def test_cheapest_first_looks_past_the_newest_few_hundred(repo: Repo) -> None:
+    """Sorting by price only sorted the newest 240 finds; an older bargain never showed."""
+    query = await add(repo)
+    bargain = listing(1, price=Decimal("1.00"), total_price=Decimal("1.75"))
+    await repo.record_new_items(query, [bargain, *(listing(n) for n in range(2, 302))], [])
+
+    [first] = await repo.items_feed(order="cheap", limit=1)
+
+    assert first.item.item_id == 1
+
+
+async def test_deals_only_keeps_finds_far_enough_under_the_typical_price(repo: Repo) -> None:
+    query = await add(repo)
+    cheap = listing(1, total_price=Decimal("10.00"))
+    ordinary = listing(2, total_price=Decimal("19.00"))
+    await repo.record_new_items(
+        query, [cheap, ordinary], [], typical_prices={"EUR": Decimal("20.00")}
+    )
+
+    deals = await repo.items_feed(min_deal_pct=20, order="deal")
+
+    assert [entry.item.item_id for entry in deals] == [1]

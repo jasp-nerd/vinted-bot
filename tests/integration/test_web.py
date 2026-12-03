@@ -899,6 +899,33 @@ async def test_an_ntfy_topic_with_spaces_is_refused(client: TestClient, repo: Re
     assert await repo.list_destinations() == []
 
 
+BROWSER_FORM = {"Accept": "text/html,application/xhtml+xml,*/*;q=0.8"}
+
+
+def test_a_form_posted_without_javascript_comes_back_to_the_page(client: TestClient) -> None:
+    """A plain form post got a page of raw JSON back."""
+    response = client.post(
+        "/destinations",
+        data={"kind": "ntfy", "ntfy_topic": "my topic"},
+        headers=BROWSER_FORM,
+        follow_redirects=False,
+    )
+
+    assert (response.status_code, response.headers["location"]) == (303, "/alerts")
+    assert "vs_toast" in response.headers["set-cookie"]
+
+
+def test_a_setting_posted_without_javascript_comes_back_to_settings(client: TestClient) -> None:
+    response = client.post(
+        "/settings",
+        data={"key": "timezone", "value": "Mars/Base"},
+        headers=BROWSER_FORM,
+        follow_redirects=False,
+    )
+
+    assert (response.status_code, response.headers["location"]) == (303, "/settings")
+
+
 async def test_tier_choices_are_saved(client: TestClient, repo: Repo) -> None:
     phone = await repo.add_destination(kind="ntfy", name="Phone", config={"topic": "t"})
 
@@ -1302,6 +1329,39 @@ def test_a_failed_test_send_offers_the_fix(client: TestClient, outgoing: Outgoin
     assert "That didn't arrive" in result.text
 
 
+def test_setup_never_writes_a_place_s_secret_into_a_later_page(
+    client: TestClient, outgoing: Outgoing
+) -> None:
+    """The hidden field carrying the answers held the webhook address, and email
+    passwords, on every page after the one they were typed on."""
+    outgoing.status = 404
+    page = client.post(
+        "/welcome/search",
+        data={
+            "state": json.dumps({"tld": "fr"}),
+            "submitted": "1",
+            "mode": "paste",
+            "link": SEARCH_URL,
+        },
+    )
+    result = client.post(
+        "/welcome/alerts",
+        data={
+            "state": _state_of(page.text),
+            "submitted": "1",
+            "kind": "discord",
+            "discord_url": "discord.com/api/webhooks/1/s3cret-token",
+        },
+    )
+    assert "That didn't arrive" in result.text
+    assert "s3cret-token" not in result.text
+
+    outgoing.status = 204
+    client.post("/welcome/test", data={"state": _state_of(result.text)})
+
+    assert "s3cret-token" in str(outgoing.requests[-1].url)
+
+
 def test_a_missing_link_in_setup_is_shown_beside_the_field(client: TestClient) -> None:
     page = client.post(
         "/welcome/search", data={"state": "{}", "submitted": "1", "mode": "paste", "link": ""}
@@ -1556,3 +1616,19 @@ async def test_a_block_past_an_hour_says_how_long_it_has_lasted(
     page = client.get("/searches").text
 
     assert ("going on for 1 hour" in page, "within an hour" in page) == (True, False)
+
+
+async def test_a_blocked_seller_s_finds_do_not_shorten_the_page(
+    client: TestClient, repo: Repo
+) -> None:
+    """Blocked sellers were filtered out after taking the newest 60, so a page came up
+    short while older finds waited behind "Show older"."""
+    query_id = await _search(repo)
+    await _found(repo, query_id, *(_item(n) for n in range(1, 51)))
+    await _found(repo, query_id, *(_item(n, seller_id=99) for n in range(51, 71)))
+    await repo.block_seller(99, login="spammer")
+    await repo.set_onboarded(True)
+
+    page = client.get("/").text
+
+    assert page.count('class="item ') == 50

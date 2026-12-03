@@ -179,6 +179,26 @@ async def test_every_check_moves_the_id_clock(
     assert set(await repo.listed_by([1004, 1005])) == {1004}
 
 
+async def test_moving_the_id_clock_reads_only_its_newest_row(repo: Repo, db: Database) -> None:
+    """Every good check moves the clock; finding the latest time used to scan the table."""
+    await db.execute_many(
+        "INSERT INTO id_clock (item_id, seen_at) VALUES (?, ?)",
+        [(item_id, item_id) for item_id in range(1, 50_001)],
+    )
+    steps = 0
+
+    def count() -> int:
+        nonlocal steps
+        steps += 1
+        return 0
+
+    await db._live.set_progress_handler(count, 1000)  # the test counts work on purpose
+    await repo.note_listing_id(60_000, now=60_000)
+
+    assert steps < 10
+    assert await repo.listed_by([60_000]) == {60_000: 60_000}
+
+
 # --- Upgrading from 1.x ----------------------------------------------------------------
 
 
@@ -391,6 +411,8 @@ async def test_a_match_still_for_sale_after_pruning_is_not_found_again(
     await check(query, transport, repo, settings, db)
     await db.execute("UPDATE query_items SET first_seen_at = first_seen_at - 31 * 86400")
     await db.execute("UPDATE items SET first_seen_at = first_seen_at - 31 * 86400")
+    # Its alert went out long ago; one still waiting would keep the listing.
+    await db.execute("UPDATE outbox SET status = 'sent'")
     await repo.prune_items(30)
 
     transport.queue_catalog([listing(1001), listing(1000)])

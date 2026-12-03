@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any, Protocol
+from typing import Any, Protocol, runtime_checkable
 
 from vinted_bot.db.repo import PendingNotification
 from vinted_bot.deals import TIERS, Tier
@@ -27,6 +27,9 @@ class SendResult:
     # The destination's server refused more until then (unix seconds): stop sending to it
     # until that moment, with `error` as the reason shown on the Alerts page.
     pause_until: int | None = None
+    # What the platform called each message it accepted, by outbox id, for the ones a
+    # later AI verdict can edit (one listing per message, on Telegram and Discord).
+    refs: dict[int, str] = field(default_factory=dict)
 
     @property
     def failure(self) -> str | None:
@@ -79,6 +82,19 @@ class Sender(Protocol):
         ...
 
     async def aclose(self) -> None: ...
+
+
+@runtime_checkable
+class Editor(Protocol):
+    """A channel that can change a message it already sent: Telegram and Discord.
+
+    How an AI verdict that arrives after its alert reaches it: the alert is edited in place
+    rather than followed by a second message.
+    """
+
+    async def edit(self, notification: PendingNotification) -> SendResult:
+        """Redraw the alert `notification.reply_ref` names, verdict included."""
+        ...
 
 
 class SenderConfigError(ValueError):

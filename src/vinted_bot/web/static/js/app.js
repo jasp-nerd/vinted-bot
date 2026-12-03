@@ -248,6 +248,48 @@
     location.reload();
   }));
 
+  /* ── AI settings: only the fields a provider needs, and the models already here ── */
+  const aiForm = $("form[data-ai-form]");
+  if (aiForm) {
+    const pick = $("select[name=preset]", aiForm);
+    const keyLink = $("[data-ai-key-link]", aiForm);
+    const showFields = () => {
+      const o = pick.selectedOptions[0];
+      const wanted = (o.dataset.fields || "").split(" ");
+      $$("[data-ai-for]", aiForm).forEach((f) => { f.hidden = !wanted.includes(f.dataset.aiFor); });
+      $("input[name=model]", aiForm).placeholder = o.dataset.model || "The program's own default";
+      $("input[name=base_url]", aiForm).placeholder = o.dataset.url || "https://…/v1";
+      keyLink.hidden = !o.dataset.keyUrl;
+      if (o.dataset.keyUrl) keyLink.href = o.dataset.keyUrl;
+    };
+    pick.addEventListener("change", showFields);
+    showFields();
+    let looked = false;
+    document.addEventListener("click", (e) => {
+      if (looked || !e.target.closest("[data-open=ai-connect]")) return;
+      looked = true;
+      fetch("/settings/ai/local", { headers: { Accept: "application/json" }, credentials: "same-origin" })
+        .then((res) => res.json())
+        .then((found) => {
+          const list = $("#ac-models"), note = $("[data-ai-local]", aiForm), seen = [];
+          found.runtimes.filter((r) => r.running).forEach((r) => {
+            seen.push(r.preset_id === "ollama" ? "Ollama" : "LM Studio");
+            r.models.forEach((m) => { const opt = document.createElement("option"); opt.value = m; list.appendChild(opt); });
+          });
+          if (found.codex && found.codex.installed) seen.push(found.codex.logged_in ? "the Codex CLI (signed in)" : "the Codex CLI (not signed in)");
+          if (seen.length) note.textContent = `Found on this computer: ${seen.join(", ")}. Leave the model empty for the one shown.`;
+        })
+        .catch(() => { /* nothing found is fine */ });
+    });
+  }
+  $$("form[data-ai-test]").forEach((f) => f.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const btn = $("button", f); btn.disabled = true;
+    const r = await post(f.getAttribute("action"), new FormData(f)).catch(() => ({ ok: false, error: "Couldn't reach vinted-bot. Is it still running?" }));
+    btn.disabled = false;
+    toast(r.ok ? r.message : (r.error || "That didn't work."), { ok: r.ok, bad: !r.ok, ms: 9000 });
+  }));
+
   /* ── Phone access: the server moves to the new address, then the page follows ── */
   /* The app keeps running while its web server listens again somewhere else, which
    * takes a moment; the page waits for it to answer from the new address. */

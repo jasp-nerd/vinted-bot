@@ -127,9 +127,18 @@ async def test_the_button_is_refused_from_another_site(
 async def test_the_button_starts_an_update(
     tmp_path: Path, dashboard: Callable[[Install], TestClient], released: Repo
 ) -> None:
-    client = dashboard(uv_install(tmp_path))
+    """The fake uv waits for the test, so the upgrade is still running when the answer is
+    read: an uv that failed at once made this depend on how fast the runner was."""
+    install = uv_install(tmp_path)
+    go = tmp_path / "go"
+    assert install.tool is not None
+    install.tool.write_text(f'#!/bin/sh\nwhile [ ! -e "{go}" ]; do sleep 0.02; done\nexit 1\n')
+    client = dashboard(install)
 
-    response = client.post("/api/update", headers={"Origin": BASE})
+    try:
+        response = client.post("/api/update", headers={"Origin": BASE})
+    finally:
+        go.touch()
 
     assert (response.status_code, response.json()["phase"]) == (202, "upgrading")
 

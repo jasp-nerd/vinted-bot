@@ -91,6 +91,10 @@ _PHOTO_MARKERS = (
 
 _TAG = re.compile(r"<[^>]+>")
 
+# The messages an alert can be redrawn in once the AI's verdict arrives, with
+# editMessageCaption and editMessageText. A gallery alert keeps its first form.
+_EDITABLE = frozenset({"sendPhoto", "sendMessage"})
+
 ApiCall = tuple[str, dict[str, Any]]
 
 # Told the old and the new chat id when a group turns out to have become a supergroup.
@@ -205,6 +209,8 @@ def caption(listing: ListingView, *, limit: int = MAX_CAPTION_CHARS) -> str:
     lines = [
         first_line(listing),
         " · ".join(_e(value) for _, value in listing.facts) or None,
+        f"<b>{_e(listing.ai_line)}</b>" if listing.ai_line else None,
+        _e(listing.ai_warning) if listing.ai_warning else None,
         _seller_line(listing),
         f"{listing.flag} {_e(listing.site)} · {_e(listing.time_label)} {_time(listing)}".strip(),
     ]
@@ -284,19 +290,45 @@ def photo_call(listing: ListingView, options: TelegramOptions) -> ApiCall:
     }
 
 
+def _preview(listing: ListingView) -> dict[str, Any]:
+    if not listing.photos:
+        return {"is_disabled": True}
+    return {"url": listing.photos[0], "prefer_large_media": True, "show_above_text": True}
+
+
 def compact_call(listing: ListingView, options: TelegramOptions) -> ApiCall:
     """The listing as text with its photo as a big link preview above it."""
-    preview: dict[str, Any] = (
-        {"url": listing.photos[0], "prefer_large_media": True, "show_above_text": True}
-        if listing.photos
-        else {"is_disabled": True}
-    )
     return "sendMessage", _base(options, silent=listing.silent) | {
         "text": caption(listing, limit=MAX_MESSAGE_CHARS),
         "parse_mode": "HTML",
-        "link_preview_options": preview,
+        "link_preview_options": _preview(listing),
         "reply_markup": keyboard(listing),
     }
+
+
+def edit_call(listing: ListingView, options: TelegramOptions, ref: str) -> ApiCall | None:
+    """The request that redraws a sent alert (`ref` is "<method>:<message id>"), or None
+    for a kind of message Telegram cannot edit that way.
+
+    The buttons are sent again: an edit without them removes them.
+    """
+    method, _, message_id = ref.partition(":")
+    base = {
+        "chat_id": options.chat_id,
+        "message_id": int(message_id),
+        "parse_mode": "HTML",
+        "reply_markup": keyboard(listing),
+    }
+    match method:
+        case "sendPhoto":
+            return "editMessageCaption", base | {"caption": caption(listing)}
+        case "sendMessage":
+            return "editMessageText", base | {
+                "text": caption(listing, limit=MAX_MESSAGE_CHARS),
+                "link_preview_options": _preview(listing),
+            }
+        case _:
+            return None
 
 
 def gallery_call(listing: ListingView, options: TelegramOptions) -> ApiCall:
@@ -329,10 +361,12 @@ def gallery_call(listing: ListingView, options: TelegramOptions) -> ApiCall:
         table += f"<tr><td></td><td>{_e(listing.rating)}</td></tr>"
 
     headline = f"<p><b>{_e(listing.headline)}</b></p>" if listing.kind != "listing" else ""
+    ai = "".join(f"<p>{_e(line)}</p>" for line in (listing.ai_line, listing.ai_warning) if line)
     body = (
         f"{media}{headline}"
         f'<h3><a href="{_attr(listing.url)}">{_e(listing.title)}</a></h3>'
         f"{price}"
+        f"{ai}"
         f"{f'<table>{table}</table>' if table else ''}"
         f"<footer>{_e(listing.search_name)} · {listing.flag} {_e(listing.site)} · "
         f"{_e(listing.time_label)} {_time(listing)}</footer>"
@@ -399,6 +433,13 @@ def listing_call(listing: ListingView, options: TelegramOptions, *, rich: bool =
     return photo_call(listing, options)
 
 
+def chat_bucket(is_group: bool) -> TokenBucket:
+    """The pace for one chat, by Telegram's per-chat limits."""
+    if is_group:
+        return TokenBucket(GROUP_PER_S, capacity=3)
+    return TokenBucket(PRIVATE_PER_S, capacity=2)
+
+
 class TelegramSender:
     """Posts listings to one Telegram chat, group, or forum topic."""
 
@@ -412,9 +453,12 @@ class TelegramSender:
         dashboard_url: str | None = None,
         client: httpx.AsyncClient | None = None,
         bucket: TokenBucket | None = None,
+        bot_bucket: TokenBucket | None = None,
         on_chat_moved: ChatMoved | None = None,
         all_photos: AllPhotos | None = None,
     ) -> None:
+        """`bucket` paces this chat (shared by every place in the same chat, its forum
+        topics included); `bot_bucket` paces the whole bot, charged once per request."""
         self._options = TelegramOptions.from_config(config)
         self._on_chat_moved = on_chat_moved
         self._all_photos = all_photos
@@ -423,8 +467,8 @@ class TelegramSender:
         self._rich = True
         self._client = client or httpx.AsyncClient(timeout=20.0)
         self._owns_client = client is None
-        rate = GROUP_PER_S if self._options.is_group else PRIVATE_PER_S
-        self._bucket = bucket or TokenBucket(rate, capacity=3 if self._options.is_group else 2)
+        self._bucket = bucket or chat_bucket(self._options.is_group)
+        self._bot_bucket = bot_bucket
 
     @property
     def max_batch(self) -> int:
@@ -438,6 +482,7 @@ class TelegramSender:
         individually = batch[:threshold]
         overflow = [view(n, dashboard_url=self._dashboard_url) for n in batch[threshold:]]
         delivered: list[int] = []
+        refs: dict[int, str] = {}
 
         for index, notification in enumerate(individually):
             # Each listing's page is read just before it is sent, so the first alert does
@@ -457,8 +502,10 @@ class TelegramSender:
                     retry_after_s=result.retry_after_s,
                     permanent_error=result.permanent_error,
                     error=result.error,
+                    refs=refs,
                 )
             delivered.extend(result.delivered)
+            refs.update(result.refs)
 
         if overflow:
             method, params = digest_call(overflow, self._options)
@@ -471,10 +518,27 @@ class TelegramSender:
                     retry_after_s=result.retry_after_s,
                     permanent_error=result.permanent_error,
                     error=result.error,
+                    refs=refs,
                 )
+            # No refs from a digest: one message about several listings has no single
+            # alert for a verdict to redraw.
             delivered.extend(result.delivered)
 
-        return SendResult.ok(delivered)
+        return SendResult(delivered=delivered, refs=refs)
+
+    async def edit(self, notification: PendingNotification) -> SendResult:
+        """Redraw a sent alert with what is known now: the AI's verdict."""
+        listing = view(notification, dashboard_url=self._dashboard_url)
+        ids = [listing.outbox_id]
+        call = edit_call(listing, self._options, notification.reply_ref or "")
+        if call is None:
+            return SendResult(error="this kind of Telegram message cannot be edited")
+        result, description = await self._call(*call, ids)
+        if "message is not modified" in description.lower():
+            # The alert already says this (a verdict that arrived twice).
+            return SendResult.ok(ids)
+        _say_if_rejected(result, call[0], description)
+        return result
 
     async def _with_all_photos(self, notification: PendingNotification) -> PendingNotification:
         """The listing with every photo, for a place set to All photos that can show them."""
@@ -522,6 +586,8 @@ class TelegramSender:
         self, method: str, params: dict[str, Any], outbox_ids: list[int]
     ) -> tuple[SendResult, str]:
         await self._bucket.acquire()
+        if self._bot_bucket is not None:
+            await self._bot_bucket.acquire()
         try:
             response = await self._client.post(f"{API_ROOT}/bot{self._token}/{method}", json=params)
         except httpx.HTTPError as exc:
@@ -533,7 +599,7 @@ class TelegramSender:
             return SendResult.transient(outbox_ids, "Telegram sent a reply we could not read"), ""
 
         if response.is_success and body.get("ok"):
-            return SendResult.ok(outbox_ids), ""
+            return SendResult(delivered=outbox_ids, refs=_refs(method, body, outbox_ids)), ""
 
         description = str(body.get("description", response.text))[:300]
         parameters = body.get("parameters") or {}
@@ -560,6 +626,17 @@ class TelegramSender:
     async def aclose(self) -> None:
         if self._owns_client:
             await self._client.aclose()
+
+
+def _refs(method: str, body: dict[str, Any], outbox_ids: list[int]) -> dict[int, str]:
+    """What to call a message about one listing, so a verdict can redraw it later."""
+    sent = body.get("result")
+    if len(outbox_ids) != 1 or method not in _EDITABLE or not isinstance(sent, dict):
+        return {}
+    message_id = sent.get("message_id")
+    if not isinstance(message_id, int):
+        return {}
+    return {outbox_ids[0]: f"{method}:{message_id}"}
 
 
 def _rejected(result: SendResult) -> bool:

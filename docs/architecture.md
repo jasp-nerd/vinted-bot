@@ -19,7 +19,9 @@ and every extra moving part is another thing that can be broken at three in the 
 
    watcher     re-reads watched listings and sellers on a slow shared budget
    watchdog    reads state across searches, spots a frozen catalog
-   heartbeat   writes a timestamp the health check reads, pings an uptime URL if set
+   heartbeat   while searches are being checked, writes a timestamp the health check
+               reads and pings an uptime URL if set
+   ai          optional: judges new finds of searches with a wish, after the alert
    web         the dashboard over the same database, on by default
    bot         optional Telegram commands for the paired chat
 ```
@@ -62,6 +64,17 @@ from the small table in `labels.py`, and each channel module only lays the resul
 through a token bucket in `ratelimit.py`. `preview.py` sends a made-up listing through a
 destination's real sender for the dashboard's test button, or returns what would be sent
 without sending it.
+
+**`ai/`** is the optional AI verdict, off until someone connects a model in Settings.
+`config.py` holds the presets, `providers.py` speaks to an OpenAI-compatible API, the Codex
+CLI or a command of the user's, `prompts.py` writes the listing out for the model,
+`judge.py` turns its answer into a `Verdict` (the code has the last word: an unmet wish is
+a no, and a match at a bait price or with a high scam risk becomes a maybe), and `service.py` adds the daily budget and the concurrency limit.
+`hub.py` keeps the connection in the database. `engine/ai.py` runs the work: the poller
+writes the alert first and queues the find, and the verdict comes back through
+`Repo.ai_record`, which caches it per listing, wish and model, releases or drops an alert
+held by "Only alert on a match", and queues an `ai_update` outbox row per Telegram or
+Discord alert already sent, which the dispatcher turns into an edit of that message.
 
 **`botctl/`** is the Telegram bot: pairing a chat through a one-time link, then `/list`,
 `/pause`, `/resume`, `/add`, `/remove`, `/status` and `/dashboard` from that chat. Only paired chats get an

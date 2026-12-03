@@ -495,6 +495,23 @@ async def test_a_forum_topic_is_remembered_by_number_and_name(repo: Repo) -> Non
     assert (destination.name, destination.config["thread_id"]) == ("Resellers, Sneakers", "7")
 
 
+async def test_what_was_chosen_while_waiting_for_the_chat_is_kept(repo: Repo) -> None:
+    """Claiming the code replaced the whole config, so tiers and style chosen before the
+    chat was connected were lost."""
+    destination_id, code = await create_pairing(repo, "Phone")
+    waiting = await repo.get_destination(destination_id)
+    assert waiting is not None
+    chosen = {"tiers": ["steal"], "style": "compact"}
+    await repo.update_destination_config(destination_id, {**waiting.config, **chosen})
+
+    await claim_pairing(repo, code, telegram_message(42, f"/start {code}"))
+
+    destination = await repo.get_destination(destination_id)
+    assert destination is not None
+    assert {k: destination.config.get(k) for k in chosen} == chosen
+    assert "pairing_code" not in destination.config
+
+
 UPGRADED = httpx.Response(
     400,
     json={
@@ -782,3 +799,67 @@ async def test_deal_badges_switched_off_leave_alerts_without_one(
     kept = await dispatcher._drop_unwanted(claimed, {}, Routing.from_config({}))
 
     assert [n.show_deal for n in kept] == [False]
+
+
+async def test_a_sender_that_crashes_leaves_its_alerts_to_be_tried_again(
+    repo: Repo, settings: Settings
+) -> None:
+    """A sender raising used to leave its claimed rows "sending" until the next restart,
+    by which time they had expired unsent."""
+    query = await a_search(repo)
+    destination_id = await repo.add_destination(
+        kind="webhook", name="test", config={"url": "https://example.test/hook"}
+    )
+    await repo.record_new_items(query, [listing(1)], [destination_id])
+    calls = 0
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            raise RuntimeError("a bug in a sender")
+        return httpx.Response(200, json={"ok": True})
+
+    dispatcher = Dispatcher(
+        repo=repo,
+        settings=settings,
+        stop=asyncio.Event(),
+        work_available=asyncio.Event(),
+        client=httpx.AsyncClient(transport=httpx.MockTransport(handler)),
+    )
+    await dispatcher.drain()
+    assert (await _outbox_row(repo))["status"] == "pending"
+
+    await _make_everything_due(repo)
+    assert await dispatcher.drain() == 1
+
+
+async def test_an_alert_whose_lease_ran_out_is_claimed_again_without_a_restart(
+    repo: Repo, settings: Settings
+) -> None:
+    query = await a_search(repo)
+    destination_id = await repo.add_destination(
+        kind="webhook", name="test", config={"url": "https://example.test/hook"}
+    )
+    await repo.record_new_items(query, [listing(1)], [destination_id])
+    assert len(await repo.claim_batch(destination_id, 10, lease_seconds=-1)) == 1
+
+    assert await make_dispatcher(repo, settings, FakeEndpoint()).drain() == 1
+
+
+async def test_pruning_old_listings_keeps_one_an_alert_is_still_waiting_for(
+    repo: Repo, settings: Settings
+) -> None:
+    """A listing first stored a month ago can be a new search's find today; pruning it
+    left that alert unable to ever be sent."""
+    query = await a_search(repo)
+    destination_id = await repo.add_destination(
+        kind="webhook", name="test", config={"url": "https://example.test/hook"}
+    )
+    await repo.record_new_items(query, [listing(1)], [destination_id])
+    db = repo._db
+    await db.execute("UPDATE items SET first_seen_at = ?", (int(time.time()) - 40 * 86_400,))
+
+    await repo.prune_items(older_than_days=30)
+
+    assert await make_dispatcher(repo, settings, FakeEndpoint()).drain() == 1

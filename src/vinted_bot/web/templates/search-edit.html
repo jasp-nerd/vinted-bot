@@ -280,6 +280,27 @@
       </div>
     {% endcall %}
 
+    {% set ai_sum = {"off": "Off", "annotate": "Adds its verdict to alerts", "gate": "Only alerts on a match"}[f.ai_mode] if f.ai_mode in ("off", "annotate", "gate") else "Off" %}
+    {% call fold("ai", "sparkles", "AI verdict", ai_sum if f.ai_wish or f.ai_mode != "off" else "Optional: let an AI model judge each find against what you want", open=E.ai_wish or E.ai_mode) %}
+      <p class="t-sm">Describe what you want in your own words. A model reads each new find, its photos and the seller's rating, and says whether it matches and what a fair price is. Your alert is never held back by it unless you choose so below.{% if not ai_ready %} <a href="{{ url('settings') }}#ai">Connect a model in Settings</a> first; until then this is saved but not used.{% endif %}</p>
+      <div class="field">
+        <label class="label" for="ai-wish">What you're looking for</label>
+        <textarea class="textarea" id="ai-wish" name="ai_wish" maxlength="1000" placeholder="Nike Dunk Low Panda, size 43, worn at most a few times, no yellowed soles. Fine up to 80 euros."{{ ui.invalid(E, 'ai_wish') }}>{{ f.ai_wish }}</textarea>
+        {{ ui.field_error(E, "ai_wish") }}
+      </div>
+      <fieldset class="choices choices--3" style="border:0;padding:0;margin:0">
+        <legend class="label" style="margin-bottom:8px">What the AI does</legend>
+        {% for v, t, dsc in [("off", "Nothing", "The wish is kept, the AI isn't asked"), ("annotate", "Add its verdict to alerts", "The alert goes out at once; the verdict follows"), ("gate", "Only alert on a match", "Waits up to 8 seconds; skipped finds stay on Finds")] %}
+        <label class="choice choice--card"><input type="radio" name="ai_mode" value="{{ v }}"{% if f.ai_mode == v %} checked{% endif %}><span class="choice__text"><span class="choice__title">{{ t }}</span><span class="choice__desc">{{ dsc }}</span></span><span class="choice__tick">{{ ui.icon("check") }}</span></label>
+        {% endfor %}
+      </fieldset>
+      {{ ui.field_error(E, "ai_mode") }}
+      <div class="set" style="padding:0">
+        <div class="set__text"><span class="t-h3">Let it look at the photos</span><span class="t-sm">Up to 3 per find. Better at spotting wear and fakes, but slower and costs more.</span></div>
+        <label class="switch"><input type="checkbox" name="ai_photos" value="1"{% if f.ai_photos %} checked{% endif %} aria-label="Let the AI look at the photos"></label>
+      </div>
+    {% endcall %}
+
     <div class="savebar">
       <span class="t-sm savebar__count" aria-live="polite" data-savebar-count></span>
       <div class="btn-row">

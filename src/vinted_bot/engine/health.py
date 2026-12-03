@@ -17,6 +17,7 @@ from typing import Any
 
 import httpx
 
+from vinted_bot.config import MAX_BACKOFF_S
 from vinted_bot.db.repo import Repo
 from vinted_bot.log import get_logger
 
@@ -25,6 +26,16 @@ log = get_logger(__name__)
 # If the heartbeat is older than this, the process is wedged rather than idle. Comfortably
 # longer than the slowest normal check plus its backoff.
 HEARTBEAT_STALE_S = 300
+
+# A search counts as moving while its last check, good or bad, is no older than this many
+# of its intervals, or than the longest backoff with its jitter: a search Vinted is
+# refusing still checks, just less often. Longer than that, its loop is stuck.
+MOVING_INTERVALS = 3
+MOVING_FLOOR_S = MAX_BACKOFF_S * 1.2
+
+# The status of a check Vinted refused for the search's own parameters (HTTP 400). After a
+# few of those in a row the poller pauses the search, and the dashboard says why.
+INVALID_SEARCH = "invalid_search"
 
 # Checks without a new listing before the health view calls a search stale. The watchdog
 # uses its own configurable threshold; this is only for the one-word summary.
@@ -140,13 +151,33 @@ async def snapshot(repo: Repo) -> Snapshot:
     )
 
 
+async def searches_moving(repo: Repo, *, now: float, started_at: float) -> bool:
+    """Whether the searches are being checked: none to check, the app only just started,
+    or at least one active search finished a check recently (see MOVING_INTERVALS)."""
+    queries = await repo.list_queries(include_paused=False)
+    if not queries:
+        return True
+    window = max(MOVING_FLOOR_S, MOVING_INTERVALS * min(q.poll_interval_s for q in queries))
+    if now - started_at < window:
+        return True
+    states = {state.query_id: state for state in await repo.all_states()}
+    for query in queries:
+        state = states.get(query.id)
+        polled = state.last_polled_at if state else None
+        limit = max(MOVING_FLOOR_S, MOVING_INTERVALS * query.poll_interval_s)
+        if polled is not None and now - polled < limit:
+            return True
+    return False
+
+
 class Heartbeat:
     """Writes a timestamp the container health check can read, and pings an outside monitor.
 
     Checking that the process exists proves very little; a poller can be alive and stuck.
-    This only gets written when the main loop actually comes round again. If a health
-    check URL is set (healthchecks.io, Uptime Kuma and the like), each beat also GETs it,
-    so a dead machine is noticed by something that is not on it.
+    So a beat is only written, and the monitor only pinged, while the searches are being
+    checked (`searches_moving`): every search loop wedged reads as down, not as fine. If a
+    health check URL is set (healthchecks.io, Uptime Kuma and the like), each beat also
+    GETs it, so a dead machine is noticed by something that is not on it.
     """
 
     def __init__(
@@ -156,11 +187,14 @@ class Heartbeat:
         *,
         interval_s: float = 30.0,
         http: httpx.AsyncClient | None = None,
+        started_at: float | None = None,
     ) -> None:
         self._repo = repo
         self._stop = stop
         self._interval_s = interval_s
         self._http = http
+        self._started_at = time.time() if started_at is None else started_at
+        self._stuck = False
 
     async def run(self) -> None:
         while not self._stop.is_set():
@@ -175,6 +209,13 @@ class Heartbeat:
         whole process down with it, which is the opposite of what a heartbeat is for.
         """
         try:
+            moving = await searches_moving(self._repo, now=time.time(), started_at=self._started_at)
+            if not moving:
+                if not self._stuck:
+                    log.error("heartbeat.searches_stuck", hint="no search has checked lately")
+                self._stuck = True
+                return
+            self._stuck = False
             await self._repo.heartbeat()
             url = await self._repo.get_state_value("healthcheck_url")
         except sqlite3.OperationalError as exc:

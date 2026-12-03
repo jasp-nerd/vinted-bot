@@ -24,6 +24,9 @@ import apprise
 from vinted_bot.db.repo import PendingNotification
 from vinted_bot.deliver.base import SenderConfigError, SendResult
 from vinted_bot.deliver.render import BOT_NAME, ListingView, escape_markdown, view
+from vinted_bot.log import get_logger
+
+log = get_logger(__name__)
 
 # Apprise calls services one after another, so this caps each service, not the whole send.
 TIMEOUT_S = 20.0
@@ -68,6 +71,8 @@ def message(listing: ListingView, *, links_written_out: bool = False) -> tuple[s
             if part
         ),
         listing.price_note,
+        f"**{escape_markdown(listing.ai_line)}**" if listing.ai_line else None,
+        escape_markdown(listing.ai_warning) if listing.ai_warning else None,
         " · ".join(escape_markdown(value) for _, value in listing.facts),
         " · ".join(p for p in (seller, listing.rating) if p),
         f"{listing.flag} {listing.site} · {escape_markdown(listing.search_name)}".strip(),
@@ -150,7 +155,7 @@ class AppriseSender:
         for notification in batch:
             listing = view(notification, dashboard_url=self._dashboard_url)
             services = self._quiet if listing.silent else self._apprise
-            failed = 0
+            failed = reached = 0
             for group in sorted(self._groups):
                 title, body = message(listing, links_written_out=group == _EMAIL)
                 outcome = await services.async_notify(
@@ -161,9 +166,19 @@ class AppriseSender:
                     timeout=TIMEOUT_S,
                     tag=group,
                 )
+                reached += outcome.success_count
                 if not outcome:
                     failed += outcome.failed_count
-            if failed:
+            if failed and reached:
+                # Sending again would repeat it on every service that already has it, and
+                # Apprise cannot send to only the ones that failed. Said, and not retried.
+                log.warning(
+                    "apprise.partly_delivered",
+                    outbox_id=notification.outbox_id,
+                    delivered=reached,
+                    failed=failed,
+                )
+            elif failed:
                 remaining = [n.outbox_id for n in batch if n.outbox_id not in delivered]
                 return SendResult(
                     delivered=delivered,

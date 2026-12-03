@@ -15,9 +15,12 @@ import re
 import time
 from dataclasses import dataclass
 from decimal import Decimal
-from typing import Literal
+from typing import Any, Literal
 from urllib.parse import quote, quote_plus, urljoin, urlparse
 
+from pydantic import ValidationError
+
+from vinted_bot.ai.judge import Verdict
 from vinted_bot.db.repo import PendingNotification
 from vinted_bot.deals import Tier, deal_percent, tier_for
 from vinted_bot.deliver.labels import (
@@ -47,6 +50,7 @@ KINDS = ("listing", "price_drop", "sold", "reserved", "removed", "seller_upload"
 MAX_TITLE = 120
 MAX_SEARCH_NAME = 60
 MAX_FACT = 60
+MAX_AI_LINE = 240
 # Searches on eBay past a dozen words find nothing; the first eighty characters of a
 # Vinted title are the brand and model, the rest is condition and size.
 MAX_QUERY = 80
@@ -139,6 +143,10 @@ class ListingView:
     seller_id: int | None
     price_check_url: str
     photo_search_url: str | None
+    # The AI's verdict in one line, and its first red flag, in the language the AI writes
+    # in; None without a verdict.
+    ai_line: str | None = None
+    ai_warning: str | None = None
 
     @property
     def headline(self) -> str:
@@ -333,6 +341,21 @@ def _rating(
     return " · ".join(part for part in (text, flag) if part) or None
 
 
+def ai_lines(stored: dict[str, Any] | None) -> tuple[str | None, str | None]:
+    """The AI's verdict as an alert shows it: a headline, and a red flag if it saw one.
+
+    The verdict is kept as JSON; one written by an older version that no longer reads is
+    left out rather than holding up the alert.
+    """
+    if not stored:
+        return None, None
+    try:
+        verdict = Verdict.model_validate(stored)
+    except ValidationError:
+        return None, None
+    return _clip(verdict.headline(), MAX_AI_LINE), _clip(verdict.warning(), MAX_AI_LINE)
+
+
 def view(notification: PendingNotification, *, dashboard_url: str | None) -> ListingView:
     """Decide how one queued notification should read."""
     item = notification.item
@@ -358,6 +381,7 @@ def view(notification: PendingNotification, *, dashboard_url: str | None) -> Lis
     )
     title = _clip(item.title, MAX_TITLE) or f"#{item.item_id}"
     margin = notification.margin
+    ai_line, ai_warning = ai_lines(notification.ai_verdict)
 
     return ListingView(
         outbox_id=notification.outbox_id,
@@ -406,4 +430,6 @@ def view(notification: PendingNotification, *, dashboard_url: str | None) -> Lis
             " ".join(item.title.split())[:MAX_QUERY] or title, item.tld
         ),
         photo_search_url=photo_search_url(photos[0]) if photos else None,
+        ai_line=ai_line,
+        ai_warning=ai_warning,
     )

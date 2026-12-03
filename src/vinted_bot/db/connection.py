@@ -1,14 +1,16 @@
 """SQLite connection handling.
 
-One connection for the whole process, with writes serialised behind a lock. SQLite can
-handle more than that, but this app has one writer by design and a single connection makes
-the concurrency story something you can hold in your head.
+Two connections for the whole process: one that writes, with writes serialised behind a
+lock, and one that reads. SQLite can handle more than that, but this app has one writer by
+design, and two connections keep the concurrency story something you can hold in your
+head: a read never sees a transaction that is still being written (and may yet be rolled
+back), and never waits behind one either, which WAL allows.
 """
 
 from __future__ import annotations
 
 import asyncio
-from collections.abc import AsyncIterator, Iterable, Sequence
+from collections.abc import AsyncIterator, Iterable, Mapping, Sequence
 from contextlib import asynccontextmanager
 from pathlib import Path
 from types import TracebackType
@@ -33,6 +35,7 @@ class Database:
     def __init__(self, path: Path) -> None:
         self._path = path
         self._conn: aiosqlite.Connection | None = None
+        self._reader: aiosqlite.Connection | None = None
         self._write_lock = asyncio.Lock()
 
     @property
@@ -41,17 +44,24 @@ class Database:
 
     async def connect(self) -> None:
         self._path.parent.mkdir(parents=True, exist_ok=True)
+        # The writer first: it switches the file to WAL, which the reader relies on.
+        self._conn = await self._open()
+        self._reader = await self._open()
+
+    async def _open(self) -> aiosqlite.Connection:
         conn = await aiosqlite.connect(self._path)
         conn.row_factory = aiosqlite.Row
         for pragma in _PRAGMAS:
             await conn.execute(pragma)
         await conn.commit()
-        self._conn = conn
+        return conn
 
     async def close(self) -> None:
-        if self._conn is not None:
-            await self._conn.close()
-            self._conn = None
+        for conn in (self._reader, self._conn):
+            if conn is not None:
+                await conn.close()
+        self._reader = None
+        self._conn = None
 
     async def __aenter__(self) -> Self:
         await self.connect()
@@ -80,14 +90,24 @@ class Database:
             raise RuntimeError("Database.connect() was never awaited")
         return self._conn
 
-    # --- Reads (no lock; WAL allows concurrent readers) -------------------------------
+    @property
+    def _read(self) -> aiosqlite.Connection:
+        if self._reader is None:
+            raise RuntimeError("Database.connect() was never awaited")
+        return self._reader
 
-    async def fetch_one(self, sql: str, params: Sequence[Any] = ()) -> aiosqlite.Row | None:
-        async with self._live.execute(sql, params) as cursor:
+    # --- Reads (own connection, no lock; WAL allows concurrent readers) ---------------
+
+    async def fetch_one(
+        self, sql: str, params: Sequence[Any] | Mapping[str, Any] = ()
+    ) -> aiosqlite.Row | None:
+        async with self._read.execute(sql, params) as cursor:
             return await cursor.fetchone()
 
-    async def fetch_all(self, sql: str, params: Sequence[Any] = ()) -> list[aiosqlite.Row]:
-        async with self._live.execute(sql, params) as cursor:
+    async def fetch_all(
+        self, sql: str, params: Sequence[Any] | Mapping[str, Any] = ()
+    ) -> list[aiosqlite.Row]:
+        async with self._read.execute(sql, params) as cursor:
             return list(await cursor.fetchall())
 
     async def fetch_value(self, sql: str, params: Sequence[Any] = ()) -> Any:
@@ -125,8 +145,13 @@ class Database:
 
         Recording an item and queueing its notifications has to be all-or-nothing;
         otherwise a crash mid-write either drops the alert or replays it.
+
+        Begun IMMEDIATE, so the write lock is held from the first statement: a check made
+        at the start (is this link already watched?) still holds when the write lands,
+        even with the CLI writing to the same file from another process.
         """
         async with self._write_lock:
+            await self._live.execute("BEGIN IMMEDIATE")
             try:
                 yield self._live
             except BaseException:

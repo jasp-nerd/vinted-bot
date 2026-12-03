@@ -19,7 +19,7 @@ from vinted_bot.db.repo import Destination, FeedItem, Query, RejectionRecord
 from vinted_bot.deals import STEAL_PCT
 from vinted_bot.deliver import ntfy
 from vinted_bot.deliver.dispatcher import awaiting_pairing
-from vinted_bot.engine.health import SearchHealth
+from vinted_bot.engine.health import INVALID_SEARCH, SearchHealth
 
 # The seven search colours the design validated for telling series apart, light theme
 # values. A stored colour that matches one is drawn through its CSS token, so it shifts
@@ -126,6 +126,14 @@ REJECTION_WORDS: dict[str, tuple[str, str]] = {
     "muted": ("Search was muted", "bell-off"),
     "too_old": ("Already old when it showed up", "clock"),
     "no_exchange_rate": ("Couldn't convert its price", "badge-percent"),
+    "ai_skip": ("The AI said it isn't a match", "sparkles"),
+}
+
+# The AI chip on a find: its words and badge colour per decision.
+AI_CHIPS = {
+    "alert": ("AI: match", "ok"),
+    "maybe": ("AI: maybe", "warn"),
+    "skip": ("AI: no match", "bad"),
 }
 
 
@@ -257,7 +265,15 @@ def item_view(entry: FeedItem, now: int) -> dict[str, Any]:
         "seller": item.seller_login,
         "seller_id": item.seller_id,
         "tld": item.tld,
+        "ai": _ai_chip(entry),
     }
+
+
+def _ai_chip(entry: FeedItem) -> dict[str, str] | None:
+    if entry.ai_decision not in AI_CHIPS:
+        return None
+    label, tone = AI_CHIPS[entry.ai_decision]
+    return {"label": label, "tone": tone, "summary": entry.ai_summary or ""}
 
 
 # --- Searches ----------------------------------------------------------------------
@@ -319,6 +335,13 @@ _PAUSED = "Paused by you. No checks and no alerts until you resume."
 
 def _held_status(query: Query, health: SearchHealth | None, now: int) -> Status | None:
     """Paused, muted, or not checked yet: states the person caused or just started."""
+    if query.paused and health is not None and health.last_status == INVALID_SEARCH:
+        return Status(
+            "stuck",
+            "Paused: Vinted refused it",
+            "Vinted kept refusing this search's filters, so we paused it. Edit the search, "
+            "then resume it.",
+        )
     if query.paused:
         return Status(
             "paused", "Paused", "Paused by you. No checks and no alerts until you resume."

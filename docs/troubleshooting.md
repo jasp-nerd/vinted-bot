@@ -192,8 +192,9 @@ time zone instead.
 
 ## It says "Not running"
 
-The heartbeat is stale, meaning the process is not coming round its loop, or it is not
-running at all. The log says why; see [where the logs are](#where-the-logs-are). With Docker,
+The heartbeat is stale, meaning the process is not coming round its loop, no search has
+finished a check for a long while (the log then says `heartbeat.searches_stuck`), or it is
+not running at all. The log says why; see [where the logs are](#where-the-logs-are). With Docker,
 `docker compose ps` also shows whether the container keeps restarting.
 
 Also worth grepping the logs for `web.no_password`: that warning means the dashboard is

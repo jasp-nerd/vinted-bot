@@ -135,6 +135,10 @@ def _topic_name(message: Message) -> str | None:
     return created.name if created is not None else None
 
 
+# What a waiting destination holds only until a chat claims it.
+_PAIRING_KEYS = frozenset({"pairing_code", "created_at", "name_from_chat"})
+
+
 async def claim_pairing(repo: Repo, code: str, message: Message) -> int | None:
     """Bind a waiting destination to the chat that presented the code."""
     for destination in await repo.list_destinations():
@@ -144,7 +148,9 @@ async def claim_pairing(repo: Repo, code: str, message: Message) -> int | None:
         if int(time.time()) - int(config.get("created_at", 0)) > PAIRING_TTL_S:
             return None
         details = chat_details(message.chat, _topic_name(message))
-        new_config: dict[str, Any] = {"chat_id": str(message.chat.id), **details}
+        # What was chosen while it waited (tiers, style) stays; only the pairing goes.
+        kept = {k: v for k, v in config.items() if k not in _PAIRING_KEYS}
+        new_config: dict[str, Any] = {**kept, "chat_id": str(message.chat.id), **details}
         if message.message_thread_id is not None:
             new_config["thread_id"] = str(message.message_thread_id)
         await repo.update_destination_config(destination.id, new_config)

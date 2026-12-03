@@ -21,14 +21,17 @@ from zoneinfo import ZoneInfo
 
 import httpx
 from fastapi import Request
-from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 from fastapi.templating import Jinja2Templates
 
 from vinted_bot import __version__, control, network
+from vinted_bot.ai.hub import AiHub
+from vinted_bot.ai.openrouter_oauth import PendingAuth
 from vinted_bot.config import Settings, in_container
 from vinted_bot.db.repo import Repo
 from vinted_bot.engine import awake, health, updates
 from vinted_bot.engine.self_update import InstallKind, Phase, Updater
+from vinted_bot.engine.validation import InvalidInputError
 from vinted_bot.vinted.client import VintedClient
 from vinted_bot.vinted.taxonomy import Taxonomy
 from vinted_bot.web import security, support, views
@@ -70,6 +73,10 @@ class WebContext:
     # failed, if it did.
     listening_on: str | None = None
     listen_error: str | None = None
+    # The AI connection: the running app's, or one loaded when the dashboard starts.
+    ai: AiHub | None = None
+    # OpenRouter sign-ins started here and not finished yet, by their state.
+    ai_flows: dict[str, PendingAuth] = field(default_factory=dict)
 
 
 def ctx(request: Request) -> WebContext:
@@ -116,7 +123,13 @@ def static(path: str) -> str:
 TEMPLATES = Jinja2Templates(directory=str(HERE / "templates"))
 TEMPLATES.env.trim_blocks = True
 TEMPLATES.env.lstrip_blocks = True
-TEMPLATES.env.globals.update(url=url, static=static, money=views.money, support_links=support.links)
+TEMPLATES.env.globals.update(
+    url=url,
+    static=static,
+    money=views.money,
+    support_links=support.links,
+    min_password=security.MIN_PASSWORD_LENGTH,
+)
 TEMPLATES.env.filters["tojson_attr"] = json.dumps
 
 
@@ -246,6 +259,31 @@ async def render(
     if raw_flash:
         response.delete_cookie(FLASH_COOKIE)
     return response
+
+
+def wants_page(request: Request) -> bool:
+    """Whether a browser posted a form itself (no JavaScript) and so expects a page back,
+    rather than the page's script, which asks for JSON."""
+    accept = request.headers.get("accept", "")
+    return "text/html" in accept and "application/json" not in accept
+
+
+def form_answer(
+    request: Request,
+    back: str,
+    *,
+    error: InvalidInputError | None = None,
+    done: str | None = None,
+    **extra: Any,
+) -> Response:
+    """The answer to a form the page's script normally sends: JSON for the script, or,
+    for a plain post (no JavaScript), back to the page with the outcome shown once,
+    instead of a page of raw JSON."""
+    if wants_page(request):
+        return redirect(back, error.message if error is not None else done)
+    if error is not None:
+        return JSONResponse({"ok": False, "field": error.field, "error": error.message}, 400)
+    return JSONResponse({"ok": True, **extra})
 
 
 def redirect(target: str, flash: str | None = None) -> RedirectResponse:

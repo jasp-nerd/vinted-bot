@@ -11,7 +11,7 @@
 </div>
 <div class="settings" data-tabs>
   <nav class="snav" aria-label="Settings sections">
-    {% for id, label, ic in [("general", "General", "settings"), ("vinted", "Connection to Vinted", "activity"), ("phone", "Open on your phone", "smartphone"), ("access", "Password", "lock"), ("updates", "Updates", "download"), ("data", "Your data", "server"), ("blocked", "Blocked sellers", "ban"), ("advanced", "Advanced", "sliders-horizontal"), ("about", "About and legal", "info")] %}
+    {% for id, label, ic in [("general", "General", "settings"), ("vinted", "Connection to Vinted", "activity"), ("ai", "AI verdict", "sparkles"), ("phone", "Open on your phone", "smartphone"), ("access", "Password", "lock"), ("updates", "Updates", "download"), ("data", "Your data", "server"), ("blocked", "Blocked sellers", "ban"), ("advanced", "Advanced", "sliders-horizontal"), ("about", "About and legal", "info")] %}
     <a href="#{{ id }}"{% if loop.first %} aria-current="true"{% endif %}>{{ ui.icon(ic) }}{{ label }}</a>
     {% endfor %}
   </nav>
@@ -67,6 +67,34 @@
           </div>
         </div>
         {{ ui.mags("worried" if trouble else "watch", "diag__mags") }}
+      </div>
+    </section>
+
+    <section class="ssec" id="ai" aria-labelledby="h-ai">
+      <h2 class="t-h2" id="h-ai">AI verdict</h2>
+      <p>Optional. A language model reads each new find of a search you gave a wish, and adds one line to its alert: a match, a maybe or not it, with a fair price. The alert never waits for it unless that search asks to.</p>
+      <div class="card">
+        {% if ai.connected %}
+        <div class="set"><div class="set__text"><span class="t-h3">{{ ai.label }} connected</span><span class="t-sm">{{ ai.model }}{% if ai.key %} · key {{ ai.key }}{% endif %}{% if ai.slow %} · runs on this computer, so a verdict can take a while{% endif %}</span></div>
+          <div class="btn-row">
+            <form method="post" action="/settings/ai/test" data-ai-test><button class="btn btn--secondary btn--sm" type="submit">{{ ui.icon("zap", "i-sm") }}Test</button></form>
+            <button class="btn btn--ghost btn--sm" type="button" data-open="ai-connect">Change</button>
+            <form method="post" action="/settings/ai/disconnect"><button class="btn btn--ghost btn--sm" type="submit">Disconnect</button></form>
+          </div></div>
+        <div class="set"><div class="set__text"><span class="t-h3">Today</span><span class="t-sm">{{ ai.today_count }} {{ "verdict" if ai.today_count == 1 else "verdicts" }}, ${{ "%.4f"|format(ai.today_spent) }}{% if ai.budget is not none %} of the ${{ "%.2f"|format(ai.budget) }} daily limit{% endif %}. Only providers that report a cost count, OpenRouter among them.</span></div></div>
+        <form class="set set--wide" data-post action="/settings/ai" data-done="AI settings saved." novalidate>
+          <div class="set__text"><label class="t-h3" for="ai-budget">Daily limit and language</label><span class="t-sm">Past the limit, alerts go out without a verdict until midnight. Leave it empty for no limit. The verdict is written in the language you pick.</span></div>
+          <div class="field"><div class="row" style="flex-wrap:nowrap"><span class="t-sm">$</span><input class="input" id="ai-budget" name="daily_budget" type="text" inputmode="decimal" style="width:90px" value="{{ '%.2f'|format(ai.budget) if ai.budget is not none else '' }}">
+            <label class="sr-only" for="ai-lang">Language</label><select class="select" id="ai-lang" name="language" style="width:auto">{% for code, name in ai.languages.items() %}<option value="{{ code }}"{% if code == ai.language %} selected{% endif %}>{{ name }}</option>{% endfor %}</select>
+            <button class="btn btn--secondary btn--sm" type="submit">Save</button></div>
+            <p class="help help--error" data-form-error hidden></p></div>
+        </form>
+        <div class="set"><div class="set__text"><span class="t-h3">Use it on a search</span><span class="t-sm">Edit a search, describe what you want under AI verdict, and choose whether the AI adds its verdict to alerts or only lets matches through.</span></div><a class="btn btn--ghost btn--sm" href="/searches">Searches</a></div>
+        {% else %}
+        <div class="set"><div class="set__text"><span class="t-h3">Connect OpenRouter</span><span class="t-sm">{% if ai.can_connect_openrouter %}One click. Sign in at OpenRouter (or make an account and add some credit), then press Authorize. It makes a key for vinted-bot alone, with a $5 spending limit you can change there. The model is Claude Haiku 5.5.{% else %}OpenRouter can only send you back to a page on the computer vinted-bot runs on. Open the dashboard there to connect in one click, or paste an OpenRouter key under Other ways.{% endif %}</span></div>
+          {% if ai.can_connect_openrouter %}<form method="post" action="/settings/ai/openrouter"><button class="btn btn--primary btn--sm" type="submit">{{ ui.icon("sparkles", "i-sm") }}Connect OpenRouter</button></form>{% endif %}</div>
+        <div class="set"><div class="set__text"><span class="t-h3">Other ways</span><span class="t-sm">A key from OpenAI, Google Gemini or Groq, Ollama or LM Studio on this computer, the Codex CLI with your ChatGPT plan, or a command of your own.</span></div><button class="btn btn--secondary btn--sm" type="button" data-open="ai-connect">Choose</button></div>
+        {% endif %}
       </div>
     </section>
 
@@ -214,13 +242,30 @@
   </form>
 </dialog>
 {% if not access.container and not access.host_from_env %}{{ ph.dialogs(access, suggested_password) }}{% endif %}
+<dialog class="modal" id="ai-connect" aria-labelledby="ac-title">
+  <form data-post action="/settings/ai" data-done="Connected. Press Test to check it." data-ai-form novalidate>
+    <div class="modal__head"><h2 class="t-h2" id="ac-title">Connect a model</h2><button class="btn btn--icon" type="button" data-close aria-label="Close">{{ ui.icon("x") }}</button></div>
+    <div class="modal__body stack">
+      <div class="field"><label class="label" for="ac-preset">Provider</label>
+        <select class="select" id="ac-preset" name="preset">{% for p in ai.presets %}<option value="{{ p.id }}" data-fields="{{ p.fields }}" data-model="{{ p.model }}" data-url="{{ p.url }}" data-key-url="{{ p.key_url or '' }}"{% if p.id == (ai.preset or "openrouter") %} selected{% endif %}>{{ p.label }}</option>{% endfor %}</select></div>
+      <div class="field" data-ai-for="url"><label class="label" for="ac-url">Address</label><input class="input" id="ac-url" name="base_url" type="text" inputmode="url" autocomplete="off" spellcheck="false" placeholder="https://…/v1"><p class="help">Ends in /v1 for most services. Leave it empty for the usual address of Ollama or LM Studio on this computer.</p></div>
+      <div class="field" data-ai-for="key"><label class="label" for="ac-key">Key</label><input class="input code-input" id="ac-key" name="api_key" type="password" autocomplete="off" spellcheck="false"{% if ai.key %} placeholder="Leave empty to keep {{ ai.key }}"{% endif %}><p class="help">Kept in vinted-bot's database on this computer and never shown again in full. <a href="#" data-ai-key-link target="_blank" rel="noopener" hidden>Make a key</a></p></div>
+      <div class="field" data-ai-for="model"><label class="label" for="ac-model">Model</label><input class="input" id="ac-model" name="model" type="text" list="ac-models" autocomplete="off" spellcheck="false"><datalist id="ac-models"></datalist><p class="help" data-ai-local>Leave it empty for the one shown.</p></div>
+      <div class="field" data-ai-for="command"><label class="label" for="ac-command">Command</label><input class="input code-input" id="ac-command" name="command" type="text" autocomplete="off" spellcheck="false" placeholder="{{ ai.command_example }}"><p class="help">Run without a shell. It gets the question on standard input and prints the verdict as JSON. {schema_file}, {schema} and {model} are filled in.</p></div>
+      <input type="hidden" name="daily_budget" value="{{ '%.2f'|format(ai.budget) if ai.connected and ai.budget is not none else ('' if ai.connected else '%.2f'|format(ai.default_budget)) }}">
+      <input type="hidden" name="language" value="{{ ai.language or 'en' }}">
+      <p class="help help--error" data-form-error hidden></p>
+    </div>
+    <div class="modal__foot"><button class="btn btn--secondary" type="button" data-close>Cancel</button><button class="btn btn--primary" type="submit">Connect</button></div>
+  </form>
+</dialog>
 <dialog class="modal" id="pw-set" aria-labelledby="ps-title">
   <form data-post action="/settings/password" data-done="Password set. Each browser asks for it once." novalidate>
     <div class="modal__head"><h2 class="t-h2" id="ps-title">Set a password</h2><button class="btn btn--icon" type="button" data-close aria-label="Close">{{ ui.icon("x") }}</button></div>
     <div class="modal__body stack">
       <div class="field"><label class="label" for="ps-new">New password</label>
         <div class="row" style="flex-wrap:nowrap"><input class="input grow code-input" id="ps-new" name="new_password" type="text" autocomplete="new-password" autocapitalize="off" spellcheck="false" value="{{ suggested_password }}"><button class="btn btn--secondary" type="button" data-copy-input="ps-new">{{ ui.icon("copy", "i-sm") }}Copy</button></div>
-        <p class="help">We made one up; type your own if you like, at least 8 characters. Write it down now: it isn't shown again.</p></div>
+        <p class="help">We made one up; type your own if you like, at least {{ min_password }} characters. Write it down now: it isn't shown again.</p></div>
       <p class="help help--error" data-form-error hidden></p>
     </div>
     <div class="modal__foot"><button class="btn btn--secondary" type="button" data-close>Cancel</button><button class="btn btn--primary" type="submit">Set password</button></div>

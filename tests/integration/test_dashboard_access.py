@@ -24,6 +24,7 @@ from vinted_bot.config import DASHBOARD_MANAGED, Settings
 from vinted_bot.db import Database
 from vinted_bot.db.repo import Repo
 from vinted_bot.web import security
+from vinted_bot.web.security import MIN_PASSWORD_LENGTH
 from vinted_bot.web.server import SESSION_COOKIE, create_app, serve
 
 BASE = "http://127.0.0.1"
@@ -119,6 +120,16 @@ def test_a_short_password_is_refused(client: TestClient) -> None:
     answer = _set(client, "short")
 
     assert (answer.status_code, answer.json()["field"]) == (400, "new_password")
+
+
+def test_the_password_help_asks_for_as_many_characters_as_are_required(
+    client: TestClient,
+) -> None:
+    """It said at least 8 while anything under 10 was refused."""
+    page = client.get("/settings").text
+
+    assert f"at least {MIN_PASSWORD_LENGTH} characters" in page
+    assert "at least 8 characters" not in page
 
 
 def test_changing_needs_the_current_password(client: TestClient) -> None:

@@ -42,6 +42,7 @@ from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Resp
 from fastapi.staticfiles import StaticFiles
 
 from vinted_bot import managed, telemetry
+from vinted_bot.ai.hub import AiHub
 from vinted_bot.config import Settings
 from vinted_bot.db.repo import Repo
 from vinted_bot.engine.self_update import Updater
@@ -63,6 +64,7 @@ from vinted_bot.web.routes import (
     watchlist,
     welcome,
 )
+from vinted_bot.web.routes import ai as ai_settings
 
 log = get_logger(__name__)
 
@@ -98,13 +100,15 @@ def create_app(
     http: httpx.AsyncClient | None = None,
     updater: Updater | None = None,
     telegram_token_changed: asyncio.Event | None = None,
+    ai: AiHub | None = None,
 ) -> FastAPI:
     """The dashboard. `client` enables live previews and the reachability check.
 
     `http` is used for test sends and the Telegram lookup; one is opened with the app
     when not given. `updater` is the running app's; a dashboard on its own gets one that
     stops only itself. `telegram_token_changed` is set when the bot's token changes, so
-    the running app can restart the bot on it.
+    the running app can restart the bot on it. `ai` is the running app's AI connection;
+    a dashboard on its own loads one from the database.
     """
     stop = stop or asyncio.Event()
     context = core.WebContext(
@@ -117,6 +121,7 @@ def create_app(
         stop=stop,
         previews=PreviewService(client) if client is not None else None,
         telegram_token_changed=telegram_token_changed or asyncio.Event(),
+        ai=ai,
     )
     allowed_hosts = security.allowed_hosts(settings)
 
@@ -124,6 +129,9 @@ def create_app(
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         await security.sync_password(repo, settings.web_auth_token)
         context.http = http or httpx.AsyncClient(timeout=20.0)
+        if context.ai is None:
+            context.ai = AiHub(repo, context.http)
+            await context.ai.load()
         try:
             yield
         finally:
@@ -187,6 +195,7 @@ def create_app(
         watchlist,
         stats,
         settings_page,
+        ai_settings,
         updating,
         welcome,
     ):
@@ -362,6 +371,7 @@ async def serve(
     watch_kinds: frozenset[str] = frozenset(),
     updater: Updater | None = None,
     telegram_token_changed: asyncio.Event | None = None,
+    ai: AiHub | None = None,
 ) -> None:
     """Run the web UI until the app shuts down, moving it when phone access changes.
 
@@ -379,6 +389,7 @@ async def serve(
         stop=stop,
         updater=updater,
         telegram_token_changed=telegram_token_changed,
+        ai=ai,
     )
     context: core.WebContext = app.state.ctx
     # The app's startup and shutdown run once around every server below, not per server.

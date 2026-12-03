@@ -21,8 +21,9 @@ id kept in its own database. There is no account, and nothing ties the id to you
   all photos.
 - **How it went that day, as totals:** checks that worked or failed and why (a block, a
   rate limit, a network error), listings seen, new and alerted, alerts sent, retried and
-  failed per channel, how often a listing's page was read for its photos, how long Vinted
-  took to answer, how long an alert took to arrive,
+  failed per channel, how often a listing's page was read for its photos, how many AI
+  verdicts said match, maybe or skip and how many could not be had, how many alerts were
+  edited to add one, how long Vinted took to answer, how long an alert took to arrive,
   and how many warnings of each kind the log had.
 - **What was used:** which dashboard pages were opened and which actions were used, by the
   page's name (`/searches/{query_id}/edit`, never the search itself), whether on a phone or
@@ -41,7 +42,8 @@ id kept in its own database. There is no account, and nothing ties the id to you
 
 ## What is never sent
 
-Your search terms, search names, the listings you find, prices, sellers, Telegram, Discord
+Your search terms, search names, what you wrote for the AI, what the AI said, AI keys, the
+listings you find, prices, sellers, Telegram, Discord
 or other destination details, bot tokens, webhook links, passwords, proxy addresses, file
 contents or the text of your alerts. Your internet address is not passed on to PostHog,
 and PostHog does not look up a location.
