@@ -495,6 +495,23 @@ async def test_a_forum_topic_is_remembered_by_number_and_name(repo: Repo) -> Non
     assert (destination.name, destination.config["thread_id"]) == ("Resellers, Sneakers", "7")
 
 
+async def test_what_was_chosen_while_waiting_for_the_chat_is_kept(repo: Repo) -> None:
+    """Claiming the code replaced the whole config, so tiers and style chosen before the
+    chat was connected were lost."""
+    destination_id, code = await create_pairing(repo, "Phone")
+    waiting = await repo.get_destination(destination_id)
+    assert waiting is not None
+    chosen = {"tiers": ["steal"], "style": "compact"}
+    await repo.update_destination_config(destination_id, {**waiting.config, **chosen})
+
+    await claim_pairing(repo, code, telegram_message(42, f"/start {code}"))
+
+    destination = await repo.get_destination(destination_id)
+    assert destination is not None
+    assert {k: destination.config.get(k) for k in chosen} == chosen
+    assert "pairing_code" not in destination.config
+
+
 UPGRADED = httpx.Response(
     400,
     json={
