@@ -195,6 +195,26 @@ Or open it directly: **[Open in Claude](https://claude.ai/new?q=Please%20help%20
 <br><sub>Stats</sub>
 </details>
 
+## AI verdict (optional)
+
+Write what you want in your own words, and a language model reads each new find of that
+search and adds one line to its alert: a match, a maybe or not it, why, and a fair price
+for the total with buyer protection. For example: "AI: maybe. Right model and size, but the
+soles look worn (fair price about 35-55 EUR)", with a "Check:" line when something in the
+listing deserves a second look.
+
+- **Off until you turn it on**, per search. Searches without a wish never call a model.
+- **The alert never waits for it**: Telegram and Discord alerts are edited when the verdict
+  arrives a few seconds later. Or choose "Only alert on a match" for a busy search, which
+  waits at most 8 seconds and lists what it skipped, with the reason, under Not sent.
+- **You pick who runs the model**: one click to connect [OpenRouter](https://openrouter.ai)
+  (Claude Haiku 5.5 by default, about $0.60 per 1,000 finds with photos), a key from
+  OpenAI, Gemini or Groq, Ollama or LM Studio on your own computer for free, or the Codex
+  CLI with your ChatGPT plan. A daily spending limit is on by default.
+- Verdicts in English, French or Dutch.
+
+How to set it up, what it costs and what is sent where: [docs/ai.md](https://github.com/jasp-nerd/vinted-bot/blob/main/docs/ai.md).
+
 ## Updating
 
 - **Installer:** it installs new versions by itself at night (switch that off in Settings, Updates). Or click **Update now** when the dashboard or a status alert says a new version is out, or run the install command again.
@@ -235,6 +255,7 @@ With Docker: `docker compose down` stops it; `docker compose down -v` also delet
 
 - [Running it somewhere](https://github.com/jasp-nerd/vinted-bot/blob/main/docs/self-hosting.md): your own computer, a Raspberry Pi, Docker, a NAS, a cloud server, backups and updates.
 - [Configuration](https://github.com/jasp-nerd/vinted-bot/blob/main/docs/configuration.md): every setting, the command line, each kind of destination and the dashboard password. Nothing is required to start.
+- [AI verdict](https://github.com/jasp-nerd/vinted-bot/blob/main/docs/ai.md): connecting a model, what it costs and what it sends.
 - [Troubleshooting](https://github.com/jasp-nerd/vinted-bot/blob/main/docs/troubleshooting.md): nothing arrives, "stale", 403s, and the one-line test that shows whether Vinted answers your connection.
 - [How it works](https://github.com/jasp-nerd/vinted-bot/blob/main/docs/architecture.md) and [the rules](https://github.com/jasp-nerd/vinted-bot/blob/main/docs/legal.md), for the curious.
 - [llms.txt](https://github.com/jasp-nerd/vinted-bot/blob/main/llms.txt): the setup guide an AI assistant reads.

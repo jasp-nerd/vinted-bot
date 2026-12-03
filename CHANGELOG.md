@@ -8,6 +8,17 @@ becomes the text of its GitHub release, so write it for the people running the a
 
 ### Added
 
+- **AI verdict, optional and off by default.** Write what you want in a search's
+  editor, in your own words, and a language model reads each new find and adds a line to
+  its alert: a match, a maybe or not it, why, and a fair price for the total with buyer
+  protection, plus anything worth checking. The alert goes out first; Telegram and
+  Discord alerts are edited when the verdict arrives, and finds get an AI chip in the
+  dashboard. "Only alert on a match" waits at most 8 seconds and lists what it skipped
+  under Not sent. Connect OpenRouter in one click in Settings, AI verdict (Claude Haiku
+  5.5 by default), paste a key from OpenAI, Gemini or Groq, use Ollama or LM Studio on
+  your own computer, or the Codex CLI with a ChatGPT plan. A daily spending limit of $0.50
+  is on by default, and verdicts can be in English, French or Dutch. Webhooks get the
+  verdict as `ai`. See [docs/ai.md](docs/ai.md).
 - **Add to a group** and **Add to a channel** buttons when connecting Telegram, and
   channels can be connected at all. The code to send names the bot, so it reaches it in a
   group that has other bots in it.
@@ -21,6 +32,41 @@ becomes the text of its GitHub release, so write it for the people running the a
 
 ### Fixed
 
+- **Alerts whose sender crashed are tried again** instead of waiting, marked as sending,
+  until the next restart, by which time they had usually expired.
+- **A search Vinted keeps refusing is paused** with a status notice and the reason on its
+  page. A search whose filters Vinted turns down, or an endpoint Vinted moved, was asked
+  again every few seconds forever; both now back off.
+- **The health check only stays green while searches are being checked.** Docker's health
+  check and an uptime monitor stayed green while every search had stopped.
+- **A session made through a proxy stays on that proxy after a restart**, instead of its
+  cookie being replayed from your own address. Only a fingerprint of the proxy is stored,
+  never its address, which can hold a password.
+- **Duplicating a search, switching a place off and adding a search can no longer be left
+  half-done** by a crash, and the command line adding the same link at the same moment as
+  the dashboard can't make two copies. A half-duplicated search could send to every place.
+- **The dashboard reads the database apart from the writer**, so it never shows something
+  a moment before it is undone, and isn't held up by every write.
+- **Pruning old listings keeps one an alert is still waiting to send.**
+- **A webhook's answer is taken for what it means.** A 400 was retried six times with the
+  same payload, a 401 or 403 never switched the place off, and a 429's Retry-After was
+  ignored.
+- **An Apprise place with several addresses no longer sends an alert twice** to the
+  services that got it when another failed.
+- **Telegram is paced per chat**, so two topics of one group no longer send twice what
+  Telegram allows that group, and a digest counts as one message against the bot's
+  budget, not one per listing.
+- **A Telegram place keeps its choices** (which deals, the style) when its chat sends the
+  pairing code.
+- **Cheapest and Best deal sort every stored find**, not only the newest 240, and a page
+  of finds no longer comes up short when it held a blocked seller's listings.
+- **Settings asks for the password length it actually requires** (10 characters, not 8).
+- **A form saved without JavaScript comes back to its page** with the outcome shown,
+  instead of a page of raw JSON.
+- **Setup no longer carries webhook links and email passwords from step to step in the
+  page**; they stay on the server until setup saves them.
+- A busy setup writes to the database less: a session's request count at most once a
+  minute, and the id clock's latest time without a scan on every check.
 - **All photos on Telegram shows every photo.** Vinted's search gives only a listing's
   first photo, so a place set to All photos showed one. It now reads each listing's page
   for the rest, which makes those alerts a moment slower; if the page can't be read, the

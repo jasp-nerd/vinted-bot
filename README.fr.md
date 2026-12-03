@@ -197,6 +197,24 @@ Ou ouvrez-le directement : **[Ouvrir dans Claude](https://claude.ai/new?q=Aide-m
 <br><sub>Les statistiques</sub>
 </details>
 
+## Avis de l'IA (facultatif)
+
+Décrivez ce que vous cherchez avec vos propres mots, et un modèle de langage lit chaque
+nouvelle annonce de cette recherche pour ajouter une ligne à l'alerte : ça correspond,
+peut-être ou non, pourquoi, et un prix juste pour le total avec la protection acheteurs.
+
+- **Désactivé tant que vous ne l'activez pas**, recherche par recherche.
+- **L'alerte n'attend jamais l'IA** : les alertes Telegram et Discord sont modifiées quand
+  l'avis arrive. Ou choisissez « Only alert on a match » pour une recherche chargée : elle
+  attend 8 secondes au plus et liste ce qu'elle a écarté, avec la raison.
+- **Vous choisissez qui fait tourner le modèle** : OpenRouter en un clic (Claude Haiku 5.5
+  par défaut), une clé OpenAI, Gemini ou Groq, Ollama ou LM Studio sur votre ordinateur,
+  ou le Codex CLI avec votre abonnement ChatGPT. Une limite de dépense par jour est active
+  par défaut.
+- Avis en français, en anglais ou en néerlandais.
+
+Mise en place, coût et ce qui est envoyé où : [docs/ai.md](https://github.com/jasp-nerd/vinted-bot/blob/main/docs/ai.md) (en anglais).
+
 ## Mettre à jour
 
 - **Installateur :** il installe les nouvelles versions tout seul, la nuit (désactivable dans Settings, Updates). Sinon, cliquez sur **Update now** quand le tableau de bord ou une alerte d'état annonce une nouvelle version, ou relancez la commande d'installation.

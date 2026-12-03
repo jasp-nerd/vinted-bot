@@ -12,6 +12,8 @@ environment is for servers and Docker setups that want a value fixed in place.
 | Dashboard password | Settings, Password | `WEB_AUTH_TOKEN` |
 | Who can open the dashboard | Settings, "Allow my phone and other devices" | `WEB_HOST` |
 | Time zone, theme, update checks, health check link | Settings | `TIMEZONE` (the dashboard's choice wins over it) |
+| The AI verdict: which model, its key, the daily spending limit and the verdict's language | Settings, AI verdict ([docs/ai.md](ai.md)) | none |
+| A search's wish for the AI, what the AI does with it, and whether it sees the photos | The search's editor, AI verdict | none |
 
 **The environment wins when it says something.** If one of the three overridable variables
 is set, in the environment or in the `.env` file, the app uses it and the dashboard shows it
@@ -369,7 +371,8 @@ listing a test sends. A status notice, for destinations that asked for them, is
         "reviews": 128,
         "country": "FR"
       },
-      "silent": false
+      "silent": false,
+      "ai": null
     }
   ]
 }
@@ -393,6 +396,7 @@ presses Buy now there, so no link can open checkout directly.
 | `favourites` | How many people favourited the listing. |
 | `seller_profile` | The seller's id, login, profile link, rating out of five, review count and country (an ISO code such as `FR`), as far as known: rating, reviews and country come from the seller lookup that country and rating filters do. |
 | `silent` | `true` when the alert should make no sound: quiet hours in `silent` mode, or a tier in the destination's `silent_tiers`. |
+| `ai` | The [AI verdict](ai.md), when the search has a wish and the verdict was ready before the alert left (always, unless the model was slow, with "Only alert on a match"); otherwise `null`. Its fields: `decision` (`alert`, `maybe` or `skip`), `summary`, `reasons`, `fair_price_low` and `fair_price_high` (whole units of `currency`, or `null`), `currency`, `price_label` (`bargain`, `good`, `fair`, `high` or `unknown`), `red_flags`, `ask_seller`, `language` and `model`. A verdict that arrives later is not sent again. |
 
 `price` is what the seller asks. `total_price` is what you pay. Filters and displays use the
 second one. `listed_at` is the photo time, which Vinted's search results no longer give, so
