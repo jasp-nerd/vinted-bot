@@ -828,3 +828,21 @@ async def test_an_alert_whose_lease_ran_out_is_claimed_again_without_a_restart(
     assert len(await repo.claim_batch(destination_id, 10, lease_seconds=-1)) == 1
 
     assert await make_dispatcher(repo, settings, FakeEndpoint()).drain() == 1
+
+
+async def test_pruning_old_listings_keeps_one_an_alert_is_still_waiting_for(
+    repo: Repo, settings: Settings
+) -> None:
+    """A listing first stored a month ago can be a new search's find today; pruning it
+    left that alert unable to ever be sent."""
+    query = await a_search(repo)
+    destination_id = await repo.add_destination(
+        kind="webhook", name="test", config={"url": "https://example.test/hook"}
+    )
+    await repo.record_new_items(query, [listing(1)], [destination_id])
+    db = repo._db
+    await db.execute("UPDATE items SET first_seen_at = ?", (int(time.time()) - 40 * 86_400,))
+
+    await repo.prune_items(older_than_days=30)
+
+    assert await make_dispatcher(repo, settings, FakeEndpoint()).drain() == 1

@@ -1574,7 +1574,8 @@ class Repo:
         }
 
     async def prune_items(self, older_than_days: int) -> int:
-        """Forget old listings, except the ones someone saved or is watching.
+        """Forget old listings, except the ones someone saved, is watching, or has an alert
+        on its way about.
 
         A search's record of what it has decided about is only forgotten below its floor,
         where the floor alone keeps a listing from being judged again. Above it, a match
@@ -1602,10 +1603,15 @@ class Repo:
                     "CAST(value AS INTEGER), CAST(excluded.value AS INTEGER)) AS TEXT)",
                     (_SEQ_FLOOR_KEY, str(highest[0])),
                 )
+            # Nor one an alert still waiting to go out is about: the alert is drawn from
+            # the listing, and without it would never be sent. A listing first stored a
+            # month ago can be a new search's find today.
             cursor = await conn.execute(
                 "DELETE FROM items WHERE first_seen_at < ? "
                 "AND item_id NOT IN (SELECT item_id FROM item_marks WHERE mark = 'saved') "
-                "AND item_id NOT IN (SELECT target_id FROM watches WHERE kind = 'item')",
+                "AND item_id NOT IN (SELECT target_id FROM watches WHERE kind = 'item') "
+                "AND item_id NOT IN (SELECT item_id FROM outbox "
+                "WHERE status IN ('pending', 'sending'))",
                 (cutoff,),
             )
             return max(cursor.rowcount, 0)

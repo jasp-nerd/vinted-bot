@@ -411,6 +411,8 @@ async def test_a_match_still_for_sale_after_pruning_is_not_found_again(
     await check(query, transport, repo, settings, db)
     await db.execute("UPDATE query_items SET first_seen_at = first_seen_at - 31 * 86400")
     await db.execute("UPDATE items SET first_seen_at = first_seen_at - 31 * 86400")
+    # Its alert went out long ago; one still waiting would keep the listing.
+    await db.execute("UPDATE outbox SET status = 'sent'")
     await repo.prune_items(30)
 
     transport.queue_catalog([listing(1001), listing(1000)])
