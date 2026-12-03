@@ -609,6 +609,14 @@ def _item_values(item: Item, now: int, *, keep_raw: bool) -> tuple[Any, ...]:
 # dashboard tab resumes from, so it would miss every find until the count caught up.
 _SEQ_FLOOR_KEY = "items_seq_floor"
 
+# Outbox rows ready to be claimed: waiting and due, or claimed by a send whose lease ran
+# out without an answer. One worker serves a destination at a time, so a live send never
+# outlasts its own lease and is never claimed twice.
+_DUE = (
+    "((o.status = 'pending' AND o.next_attempt_at <= :now) "
+    "OR (o.status = 'sending' AND o.lease_expires_at < :now))"
+)
+
 # Every insert of a listing goes through this, so `seq` — the feed's cursor — is always
 # assigned. Writes are serialised on one connection, so MAX(seq) + 1 cannot race.
 # A second search finding a stored listing may know its seller's country when the first
@@ -1593,10 +1601,9 @@ class Repo:
     # --- Outbox delivery -----------------------------------------------------------
 
     async def destinations_with_work(self) -> list[int]:
+        now = int(time.time())
         rows = await self._db.fetch_all(
-            "SELECT DISTINCT destination_id FROM outbox "
-            "WHERE status = 'pending' AND next_attempt_at <= ?",
-            (int(time.time()),),
+            f"SELECT DISTINCT destination_id FROM outbox o WHERE {_DUE}", {"now": now}
         )
         return [row["destination_id"] for row in rows]
 
@@ -1606,7 +1613,8 @@ class Repo:
         """Take the next few notifications for a destination.
 
         Ordered by insertion so listings arrive in the order they were found, and leased so
-        that a process killed mid-send does not strand them.
+        that a send that never came back (a process killed mid-send, a sender that hung)
+        does not strand them: once the lease runs out they are claimed again.
         """
         now = int(time.time())
         async with self._db.transaction() as conn:
@@ -1626,9 +1634,8 @@ class Repo:
                 "LEFT JOIN queries q ON q.id = o.query_id "
                 "LEFT JOIN query_items qi ON qi.query_id = o.query_id AND qi.item_id = o.item_id "
                 "LEFT JOIN watches w ON w.id = o.watch_id "
-                "WHERE o.destination_id = ? AND o.status = 'pending' AND o.next_attempt_at <= ? "
-                "ORDER BY o.id LIMIT ?",
-                (destination_id, now, limit),
+                f"WHERE o.destination_id = :destination AND {_DUE} ORDER BY o.id LIMIT :limit",
+                {"destination": destination_id, "now": now, "limit": limit},
             ) as cursor:
                 rows = list(await cursor.fetchall())
 

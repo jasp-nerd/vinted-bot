@@ -326,7 +326,16 @@ class Dispatcher:
             # spent here rather than inside the sender.
             await self._telegram_budget.acquire(len(batch))
 
-        result = await sender.send(batch)
+        try:
+            result = await sender.send(batch)
+        except Exception as exc:
+            # A sender that raises instead of answering (an Apprise plugin, a bug) has still
+            # claimed the batch. Left as it was, the rows stayed "sending" until the next
+            # restart and expired unsent; this counts as a failed try instead.
+            log.exception("dispatcher.sender_crashed", destination_id=destination_id)
+            result = SendResult.transient(
+                [n.outbox_id for n in batch], f"{type(exc).__name__}: {exc}"
+            )
 
         if result.pause_all_for_s:
             self._discord_gate.close_for(result.pause_all_for_s)

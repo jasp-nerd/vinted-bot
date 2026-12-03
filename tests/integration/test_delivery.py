@@ -782,3 +782,49 @@ async def test_deal_badges_switched_off_leave_alerts_without_one(
     kept = await dispatcher._drop_unwanted(claimed, {}, Routing.from_config({}))
 
     assert [n.show_deal for n in kept] == [False]
+
+
+async def test_a_sender_that_crashes_leaves_its_alerts_to_be_tried_again(
+    repo: Repo, settings: Settings
+) -> None:
+    """A sender raising used to leave its claimed rows "sending" until the next restart,
+    by which time they had expired unsent."""
+    query = await a_search(repo)
+    destination_id = await repo.add_destination(
+        kind="webhook", name="test", config={"url": "https://example.test/hook"}
+    )
+    await repo.record_new_items(query, [listing(1)], [destination_id])
+    calls = 0
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            raise RuntimeError("a bug in a sender")
+        return httpx.Response(200, json={"ok": True})
+
+    dispatcher = Dispatcher(
+        repo=repo,
+        settings=settings,
+        stop=asyncio.Event(),
+        work_available=asyncio.Event(),
+        client=httpx.AsyncClient(transport=httpx.MockTransport(handler)),
+    )
+    await dispatcher.drain()
+    assert (await _outbox_row(repo))["status"] == "pending"
+
+    await _make_everything_due(repo)
+    assert await dispatcher.drain() == 1
+
+
+async def test_an_alert_whose_lease_ran_out_is_claimed_again_without_a_restart(
+    repo: Repo, settings: Settings
+) -> None:
+    query = await a_search(repo)
+    destination_id = await repo.add_destination(
+        kind="webhook", name="test", config={"url": "https://example.test/hook"}
+    )
+    await repo.record_new_items(query, [listing(1)], [destination_id])
+    assert len(await repo.claim_batch(destination_id, 10, lease_seconds=-1)) == 1
+
+    assert await make_dispatcher(repo, settings, FakeEndpoint()).drain() == 1
