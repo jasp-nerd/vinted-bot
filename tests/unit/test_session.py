@@ -150,3 +150,16 @@ async def test_a_proxy_s_password_is_never_stored(
     rows = await db.fetch_all("SELECT * FROM sessions")
 
     assert "secret" not in repr([tuple(row) for row in rows])
+
+
+async def test_requests_are_counted_without_a_database_write_each(
+    db: Database, transport: ScriptedTransport
+) -> None:
+    sessions = SessionManager(db, transport)
+    session = await sessions.get("fr")
+
+    for _ in range(3):
+        await sessions.note_request(session)
+
+    stored = await db.fetch_value("SELECT request_count FROM sessions WHERE tld = 'fr'")
+    assert (session.request_count, stored) == (3, 1)

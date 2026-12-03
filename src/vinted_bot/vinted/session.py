@@ -46,6 +46,9 @@ LOCALE_COOKIE = "anonymous-iso-locale"
 # at the worst possible moment.
 _JUST_MINTED_S: Final = 30
 
+# How often a session's request count is written back, at most.
+_NOTE_EVERY_S: Final = 60.0
+
 
 DIRECT = "direct"
 
@@ -73,6 +76,8 @@ class Session:
     # Set when Vinted refused a request made with this session (401 or 403). Lets
     # `invalidate` and `rotate` tell the refused session from its replacement.
     failed: bool = False
+    # When note_request last stored the count (epoch seconds).
+    noted_at: float = 0.0
 
     def age_s(self, now: int | None = None) -> int:
         return (now if now is not None else int(time.time())) - self.created_at
@@ -257,11 +262,19 @@ class SessionManager:
         return session
 
     async def note_request(self, session: Session) -> None:
-        """Record that a session was used. Cheap bookkeeping the health view reads."""
+        """Count a request made with a session; stored at most once a minute.
+
+        Searches checked every second made this a database write per request, several a
+        second, for a counter nothing needs to the second.
+        """
         session.request_count += 1
+        now = time.time()
+        if now - session.noted_at < _NOTE_EVERY_S:
+            return
+        session.noted_at = now
         await self._db.execute(
             "UPDATE sessions SET last_used_at = ?, request_count = ? WHERE tld = ?",
-            (int(time.time()), session.request_count, session.tld),
+            (int(now), session.request_count, session.tld),
         )
 
     async def merge_cookies(self, session: Session, new_cookies: dict[str, str]) -> None:
