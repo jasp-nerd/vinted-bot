@@ -21,15 +21,17 @@ from typing import Any
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse, RedirectResponse, Response, StreamingResponse
 
-from vinted_bot.db.repo import FeedItem, MarkFilter
+from vinted_bot.db.repo import FeedItem, FeedOrder, MarkFilter
 from vinted_bot.engine import health, validation
 from vinted_bot.web import core, data, support, views
 
 router = APIRouter()
 
 PAGE_SIZE = 60
-# Sorting by deal or price looks at this many recent finds rather than paging.
+# Sorted by deal or price, or deals only, the page shows this many of the best rather than
+# paging.
 SORT_WINDOW = 240
+_ORDERS: dict[str, FeedOrder] = {"deal": "deal", "cheap": "cheap"}
 
 # How often the live stream looks for new finds, and how long one connection lasts before
 # the browser is asked to reconnect (EventSource does that by itself, losing nothing).
@@ -70,20 +72,14 @@ async def _feed(
         before_seq=before,
         since=since,
         limit=SORT_WINDOW if windowed else PAGE_SIZE,
+        # Blocking a seller hides what they already listed too, the way Vinted's own
+        # block does. In the query, so a page of finds is never cut short by it.
+        without_blocked=True,
+        order=_ORDERS.get(sort, "newest"),
+        min_deal_pct=views.DEAL_BADGE_MIN_PCT if show == "deals" else None,
     )
     now = int(time.time())
-    # Blocking a seller hides what they already listed too, the way Vinted's own block
-    # does. Filtered here rather than in SQL: the list is short and the feed page is too.
-    blocked = await context.repo.blocked_seller_ids()
-    cards = [
-        views.item_view(entry, now) for entry in entries if entry.item.seller_id not in blocked
-    ]
-    if show == "deals":
-        cards = [card for card in cards if card["deal_pct"]]
-    if sort == "deal":
-        cards.sort(key=lambda card: -(card["deal_pct"] or 0))
-    elif sort == "cheap":
-        cards.sort(key=lambda card: card["total_num"] if card["total_num"] is not None else 1e12)
+    cards = [views.item_view(entry, now) for entry in entries]
     more = None if windowed or len(entries) < PAGE_SIZE else entries[-1].seq
     return cards, more
 

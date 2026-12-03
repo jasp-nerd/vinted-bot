@@ -651,6 +651,21 @@ _FEED_SELECT = (
     "LEFT JOIN queries q ON q.id = fqi.query_id "
 )
 
+# How far under its typical price a find is, as a fraction (as deals.deal_percent counts
+# it), or NULL without a typical price.
+_FEED_TYPICAL = "(CASE WHEN fqi.query_id IS NULL THEN i.typical_price ELSE fqi.typical_price END)"
+_FEED_DEAL = (
+    f"(CASE WHEN {_FEED_TYPICAL} > 0 AND i.total_price IS NOT NULL "
+    f"THEN ({_FEED_TYPICAL} - i.total_price) / {_FEED_TYPICAL} END)"
+)
+FeedOrder = Literal["newest", "cheap", "deal"]
+_FEED_ORDER: dict[FeedOrder, str] = {
+    "newest": "i.seq DESC",
+    "cheap": "COALESCE(i.total_price, i.price) IS NULL, COALESCE(i.total_price, i.price), "
+    "i.seq DESC",
+    "deal": f"{_FEED_DEAL} IS NULL, {_FEED_DEAL} DESC, i.seq DESC",
+}
+
 # A listing belongs in the feed if a search matched it or a seller watch turned it up.
 # Listings seeded by a first check, or stored only so an item watch can render, do not.
 _IN_FEED = (
@@ -1936,12 +1951,17 @@ class Repo:
         limit: int = 60,
         offset: int = 0,
         without_blocked: bool = False,
+        order: FeedOrder = "newest",
+        min_deal_pct: int | None = None,
     ) -> list[FeedItem]:
-        """Found listings, newest first, filtered the way the dashboard's grid needs.
+        """Found listings, filtered and ordered the way the dashboard's grid needs.
 
         `mark` is 'visible' (everything not hidden, the default), 'saved', 'hidden',
         'unmarked' or 'all'. `before_seq` pages backwards from a cursor; `since` is a
         first-seen epoch. Text matches title, brand and seller, case-insensitively.
+        `order` is newest first, cheapest total first, or furthest under the typical
+        price first; `min_deal_pct` keeps only listings at least that far under it.
+        Both work over every stored find, not only the newest few hundred.
         """
         clauses = [_IN_FEED]
         params: list[Any] = []
@@ -1984,8 +2004,12 @@ class Repo:
                 "(i.seller_id IS NULL OR "
                 "i.seller_id NOT IN (SELECT seller_id FROM blocked_sellers))"
             )
+        if min_deal_pct is not None:
+            clauses.append(f"ROUND({_FEED_DEAL} * 100) >= ?")
+            params.append(min_deal_pct)
         rows = await self._db.fetch_all(
-            f"{_FEED_SELECT} WHERE {' AND '.join(clauses)} ORDER BY i.seq DESC LIMIT ? OFFSET ?",
+            f"{_FEED_SELECT} WHERE {' AND '.join(clauses)} "
+            f"ORDER BY {_FEED_ORDER[order]} LIMIT ? OFFSET ?",
             (*params, limit, offset),
         )
         return [_feed_item(row) for row in rows]

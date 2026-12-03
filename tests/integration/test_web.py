@@ -1556,3 +1556,19 @@ async def test_a_block_past_an_hour_says_how_long_it_has_lasted(
     page = client.get("/searches").text
 
     assert ("going on for 1 hour" in page, "within an hour" in page) == (True, False)
+
+
+async def test_a_blocked_seller_s_finds_do_not_shorten_the_page(
+    client: TestClient, repo: Repo
+) -> None:
+    """Blocked sellers were filtered out after taking the newest 60, so a page came up
+    short while older finds waited behind "Show older"."""
+    query_id = await _search(repo)
+    await _found(repo, query_id, *(_item(n) for n in range(1, 51)))
+    await _found(repo, query_id, *(_item(n, seller_id=99) for n in range(51, 71)))
+    await repo.block_seller(99, login="spammer")
+    await repo.set_onboarded(True)
+
+    page = client.get("/").text
+
+    assert page.count('class="item ') == 50

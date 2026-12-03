@@ -807,3 +807,30 @@ async def test_dont_show_again_is_remembered(repo: Repo) -> None:
     await repo.opt_out_of_support_card()
 
     assert (await repo.support_state()).opted_out
+
+
+# --- The finds grid's order ----------------------------------------------------------------
+
+
+async def test_cheapest_first_looks_past_the_newest_few_hundred(repo: Repo) -> None:
+    """Sorting by price only sorted the newest 240 finds; an older bargain never showed."""
+    query = await add(repo)
+    bargain = listing(1, price=Decimal("1.00"), total_price=Decimal("1.75"))
+    await repo.record_new_items(query, [bargain, *(listing(n) for n in range(2, 302))], [])
+
+    [first] = await repo.items_feed(order="cheap", limit=1)
+
+    assert first.item.item_id == 1
+
+
+async def test_deals_only_keeps_finds_far_enough_under_the_typical_price(repo: Repo) -> None:
+    query = await add(repo)
+    cheap = listing(1, total_price=Decimal("10.00"))
+    ordinary = listing(2, total_price=Decimal("19.00"))
+    await repo.record_new_items(
+        query, [cheap, ordinary], [], typical_prices={"EUR": Decimal("20.00")}
+    )
+
+    deals = await repo.items_feed(min_deal_pct=20, order="deal")
+
+    assert [entry.item.item_id for entry in deals] == [1]
