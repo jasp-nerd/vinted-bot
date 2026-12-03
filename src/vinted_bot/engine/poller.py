@@ -27,11 +27,14 @@ from vinted_bot import telemetry
 from vinted_bot.config import MAX_BACKOFF_S, Settings
 from vinted_bot.db.repo import Query, QueryState, RejectedListing, Repo
 from vinted_bot.engine import dedup, filters, quiet, rates, wakeups
+from vinted_bot.engine.health import INVALID_SEARCH
 from vinted_bot.log import get_logger
 from vinted_bot.vinted.client import PER_PAGE, VintedClient
 from vinted_bot.vinted.errors import (
+    ApiChangedError,
     AuthExpiredError,
     BlockedError,
+    InvalidSearchError,
     MalformedResponseError,
     NetworkError,
     RateLimitedError,
@@ -80,6 +83,10 @@ _LOOKUP_PAUSE_S = 600.0
 # rejected this many times in a row, something else is wrong, and retrying every few
 # seconds is just hammering: from here on a 401 backs off like any other refusal.
 _AUTH_FAILURES_BEFORE_BACKOFF = 3
+
+# Refusals of a search's parameters (HTTP 400) in a row before it is paused. One could be
+# Vinted having a bad minute; several in a row are the search itself.
+_INVALID_BEFORE_PAUSE = 3
 
 # A gap since the last good check longer than this many check intervals (or than the
 # freshness window, whichever is longer) means the app was off or blocked; see dedup.
@@ -135,6 +142,7 @@ class Poller:
         self._rules = filters.Rules(query)
         self._consecutive_errors = 0
         self._consecutive_auth_failures = 0
+        self._invalid_in_a_row = 0
         # Seller lookups are off until then after Vinted refused one (epoch seconds).
         self._lookups_paused_until = 0.0
         # Completed checks, so the supervisor can tell a poller that crashed straight away
@@ -190,13 +198,7 @@ class Poller:
             self._log.warning("poll.rate_limited", site=self._site, retry_in_s=round(delay))
             return float(delay)
         except MalformedResponseError as exc:
-            # Not a retry problem: either the response shape changed or something was
-            # served in its place. Keep going at normal pace and make it visible.
-            telemetry.count("checks_malformed")
-            self._consecutive_errors += 1
-            await self._repo.record_failure(self.query.id, "malformed", str(exc))
-            self._log.error("poll.malformed_response", site=self._site, error=str(exc))
-            return self._interval()
+            return await self._unexpected_answer(exc)
         except NetworkError as exc:
             telemetry.count("checks_network_error")
             self._consecutive_errors += 1
@@ -209,6 +211,7 @@ class Poller:
 
         self._consecutive_errors = 0
         self._consecutive_auth_failures = 0
+        self._invalid_in_a_row = 0
         self.successes += 1
         telemetry.count("checks_ok")
         if self._blocked_since is not None:
@@ -235,6 +238,53 @@ class Poller:
             retry_in_s=round(delay),
         )
         return delay
+
+    async def _unexpected_answer(self, exc: MalformedResponseError) -> float:
+        """An answer that is not a catalog. Returns how long to wait."""
+        if isinstance(exc, InvalidSearchError):
+            telemetry.count("checks_invalid_search")
+            return await self._refused_search(exc)
+        self._consecutive_errors += 1
+        if isinstance(exc, ApiChangedError):
+            # The endpoint is gone (404): only a new version of the app fixes that, and
+            # asking every few seconds until then fixes nothing. Loud, and on the ladder.
+            telemetry.count("checks_api_changed")
+            await self._repo.record_failure(self.query.id, "api_changed", str(exc))
+            delay = self._backoff()
+            self._log.error(
+                "poll.api_changed", site=self._site, error=str(exc), retry_in_s=round(delay)
+            )
+            return delay
+        # Not a retry problem: either the response shape changed or something was served
+        # in its place. Keep going at normal pace and make it visible.
+        telemetry.count("checks_malformed")
+        await self._repo.record_failure(self.query.id, "malformed", str(exc))
+        self._log.error("poll.malformed_response", site=self._site, error=str(exc))
+        return self._interval()
+
+    async def _refused_search(self, exc: InvalidSearchError) -> float:
+        """Vinted refused the search's own parameters (400): asking again with the same
+        filters gets the same answer. Backs off, and after a few refusals in a row pauses
+        the search and says so, rather than asking every few seconds forever."""
+        self._consecutive_errors += 1
+        self._invalid_in_a_row += 1
+        await self._repo.record_failure(self.query.id, INVALID_SEARCH, str(exc))
+        if self._invalid_in_a_row < _INVALID_BEFORE_PAUSE:
+            delay = self._backoff()
+            self._log.warning(
+                "poll.search_refused", site=self._site, error=str(exc), retry_in_s=round(delay)
+            )
+            return delay
+        await self._repo.set_paused(self.query.id, True)
+        self._log.error("poll.search_paused", site=self._site, error=str(exc))
+        notice = (
+            f'Vinted keeps refusing the search "{self.query.name}" ({exc}), so it is paused. '
+            "Edit its filters on the dashboard, then resume it."
+        )
+        if await self._repo.queue_status_notice(notice) and self._work_available is not None:
+            self._work_available.set()
+        # The supervisor stops a paused search's loop on its next pass.
+        return MAX_BACKOFF_S
 
     async def _fetch(self) -> tuple[list[Item], bool]:
         """Every site's first page, in order, and whether each page was full.

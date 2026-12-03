@@ -26,6 +26,10 @@ log = get_logger(__name__)
 # longer than the slowest normal check plus its backoff.
 HEARTBEAT_STALE_S = 300
 
+# The status of a check Vinted refused for the search's own parameters (HTTP 400). After a
+# few of those in a row the poller pauses the search, and the dashboard says why.
+INVALID_SEARCH = "invalid_search"
+
 # Checks without a new listing before the health view calls a search stale. The watchdog
 # uses its own configurable threshold; this is only for the one-word summary.
 STALE_SUMMARY_CYCLES = 10

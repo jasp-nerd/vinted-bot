@@ -19,7 +19,7 @@ from vinted_bot.db.repo import Destination, FeedItem, Query, RejectionRecord
 from vinted_bot.deals import STEAL_PCT
 from vinted_bot.deliver import ntfy
 from vinted_bot.deliver.dispatcher import awaiting_pairing
-from vinted_bot.engine.health import SearchHealth
+from vinted_bot.engine.health import INVALID_SEARCH, SearchHealth
 
 # The seven search colours the design validated for telling series apart, light theme
 # values. A stored colour that matches one is drawn through its CSS token, so it shifts
@@ -319,6 +319,13 @@ _PAUSED = "Paused by you. No checks and no alerts until you resume."
 
 def _held_status(query: Query, health: SearchHealth | None, now: int) -> Status | None:
     """Paused, muted, or not checked yet: states the person caused or just started."""
+    if query.paused and health is not None and health.last_status == INVALID_SEARCH:
+        return Status(
+            "stuck",
+            "Paused: Vinted refused it",
+            "Vinted kept refusing this search's filters, so we paused it. Edit the search, "
+            "then resume it.",
+        )
     if query.paused:
         return Status(
             "paused", "Paused", "Paused by you. No checks and no alerts until you resume."
