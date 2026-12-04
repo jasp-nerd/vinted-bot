@@ -139,7 +139,15 @@ def create_app(
             if http is None:
                 await context.http.aclose()
 
-    app = FastAPI(title="vinted-bot", docs_url=None, redoc_url=None, lifespan=lifespan)
+    app = FastAPI(
+        title="vinted-bot",
+        docs_url=None,
+        redoc_url=None,
+        lifespan=lifespan,
+        # Nothing here collects OpenTelemetry data, and FastAPI's built-in telemetry broke
+        # every page with opentelemetry-api 1.46, which fresh installs picked up (issue #46).
+        telemetry={"tracing": False, "metrics": False, "logs": False},
+    )
     app.state.ctx = context
 
     @app.middleware("http")

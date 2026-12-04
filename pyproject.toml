@@ -42,7 +42,7 @@ dependencies = [
     "platformdirs>=4.3",
     # The dashboard is on by default, so its server is a core dependency, not an extra.
     # python-multipart is what lets FastAPI read the dashboard's form posts.
-    "fastapi>=0.115",
+    "fastapi>=0.165",
     "uvicorn[standard]>=0.34",
     "jinja2>=3.1",
     "python-multipart>=0.0.20",
@@ -153,7 +153,11 @@ asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
 testpaths = ["tests"]
 addopts = "-q --strict-markers --strict-config"
-filterwarnings = ["error"]
+filterwarnings = [
+    "error",
+    # FastAPI's own telemetry imports the module opentelemetry-api 1.46 renamed; ours is off.
+    "ignore:The opentelemetry._logs module is deprecated:DeprecationWarning",
+]
 
 [tool.coverage.run]
 source = ["src/vinted_bot"]
