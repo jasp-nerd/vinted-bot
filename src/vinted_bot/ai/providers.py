@@ -78,10 +78,13 @@ _MAX_OUTPUT = 1_000_000
 class AiError(Exception):
     """The model could not give an answer. `code` says why, in a form the UI translates."""
 
-    def __init__(self, code: ErrorCode, detail: str = "") -> None:
+    def __init__(self, code: ErrorCode, detail: str = "", *, cost_usd: float | None = None) -> None:
         super().__init__(f"{code}: {detail}" if detail else code)
         self.code: ErrorCode = code
         self.detail = detail
+        # What the calls that ended in this error cost, when the provider said: an
+        # unreadable answer is still paid for, and the daily budget has to count it.
+        self.cost_usd = cost_usd
 
 
 @dataclass(frozen=True)
@@ -296,11 +299,16 @@ class ChatProvider:
         if isinstance(payload.get("error"), dict):
             raise AiError("rejected", str(payload["error"].get("message", ""))[:200])
         usage = payload.get("usage") or {}
-        cost = usage.get("cost")
+        cost = float(usage["cost"]) if isinstance(usage.get("cost"), int | float) else None
+        try:
+            content = parse_json(message.get("content") or "")
+        except AiError as exc:
+            exc.cost_usd = cost
+            raise
         return Answer(
-            content=parse_json(message.get("content") or ""),
+            content=content,
             model=str(payload.get("model") or self._cfg.model),
-            cost_usd=float(cost) if isinstance(cost, int | float) else None,
+            cost_usd=cost,
             ms=int((time.monotonic() - started) * 1000),
         )
 
@@ -312,13 +320,16 @@ async def run_program(argv: list[str], stdin: str, *, timeout_s: float, cwd: Pat
     """
     if shutil.which(argv[0]) is None:
         raise AiError("not_installed", argv[0])
-    process = await asyncio.create_subprocess_exec(
-        *argv,
-        stdin=asyncio.subprocess.PIPE,
-        stdout=asyncio.subprocess.PIPE,
-        stderr=asyncio.subprocess.PIPE,
-        cwd=cwd,
-    )
+    try:
+        process = await asyncio.create_subprocess_exec(
+            *argv,
+            stdin=asyncio.subprocess.PIPE,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
+            cwd=cwd,
+        )
+    except OSError as exc:
+        raise AiError("not_installed", f"{argv[0]} could not be started: {exc}") from exc
     try:
         async with asyncio.timeout(timeout_s):
             stdout, stderr = await process.communicate(stdin.encode())
@@ -427,7 +438,11 @@ def unwrap_command_output(stdout: str) -> tuple[dict[str, Any], float | None]:
     if isinstance(outer.get("structured_output"), dict):
         return outer["structured_output"], cost_usd
     if isinstance(outer.get("result"), str) and "type" in outer:
-        return parse_json(outer["result"]), cost_usd
+        try:
+            return parse_json(outer["result"]), cost_usd
+        except AiError as exc:
+            exc.cost_usd = cost_usd
+            raise
     return outer, cost_usd
 
 
@@ -450,8 +465,13 @@ class CommandProvider:
             "{schema}": json.dumps(schema),
             "{model}": self._cfg.model,
         }
+        try:
+            parts = shlex.split(self._cfg.command or "")
+        except ValueError as exc:
+            # Unbalanced quotes: say so on the Test button instead of a server error.
+            raise AiError("rejected", f"the command can't be read: {exc}") from exc
         argv = []
-        for part in shlex.split(self._cfg.command or ""):
+        for part in parts:
             for placeholder, value in values.items():
                 part = part.replace(placeholder, value)  # noqa: PLW2901
             argv.append(part)

@@ -197,7 +197,8 @@ class Poller:
             telemetry.count("checks_rate_limited")
             self._consecutive_errors += 1
             await self._repo.record_failure(self.query.id, "http_429", str(exc))
-            delay = exc.retry_after or self._backoff()
+            # Capped like the backoff: a search must never look stuck to the health check.
+            delay = min(exc.retry_after, MAX_BACKOFF_S) if exc.retry_after else self._backoff()
             self._log.warning("poll.rate_limited", site=self._site, retry_in_s=round(delay))
             return float(delay)
         except MalformedResponseError as exc:

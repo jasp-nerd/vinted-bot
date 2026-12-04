@@ -33,8 +33,10 @@ ItemSnapshotReader = Callable[[str, int], Awaitable[ItemSnapshot]]
 GATE_WAIT_S = 8
 # How long the find's page may take. In gate mode it comes out of the same eight seconds.
 PAGE_WAIT_S = 3.0
-# A verdict later than this is not worth having: the alert has long gone out.
-JUDGE_TIMEOUT_S = 90.0
+# How long a find may wait for its turn with the model, on top of the call's own timeout
+# (the provider's, up to two minutes for the Codex CLI). A verdict later than that is not
+# worth having: the alert has long gone out.
+JUDGE_WAIT_S = 90.0
 # Jobs waiting at most; past this a burst of finds goes out without verdicts rather than
 # piling up behind a slow model.
 QUEUE_LIMIT = 100
@@ -97,6 +99,11 @@ class AiRunner:
             job = await self._queue.get()
             try:
                 await self.handle(job.query, job.item, job.typical_price)
+            except Exception:
+                # Storing a verdict can fail too (a locked database). That costs this one
+                # verdict, never the worker: its crash would stop the whole app. A held
+                # alert still goes when its hold runs out.
+                log.exception("ai.crashed", query_id=job.query.id, item_id=job.item.item_id)
             finally:
                 self._queue.task_done()
 
@@ -113,6 +120,8 @@ class AiRunner:
             )
             self._wake()
             return
+        service = self._hub.service
+        call_s = service.cfg.timeout_s if service is not None else 0.0
         try:
             verdict = await asyncio.wait_for(
                 self._hub.judge(
@@ -122,7 +131,7 @@ class AiRunner:
                     photos=query.ai_photos,
                     typical_price=typical_price,
                 ),
-                timeout=JUDGE_TIMEOUT_S,
+                timeout=JUDGE_WAIT_S + call_s,
             )
         except TimeoutError:
             log.warning("ai.failed", query_id=query.id, item_id=item.item_id, code="timeout")

@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import asyncio
+import sqlite3
 import time
 from collections.abc import Callable
 from typing import Any
 
 import httpx
+import pytest
 
 from tests.ai_fakes import WISH, Endpoint, chat_reply, openrouter, sneaker, verdict_content
 from tests.conftest import ScriptedTransport
@@ -15,6 +17,7 @@ from vinted_bot.ai.hub import AiHub
 from vinted_bot.config import Settings
 from vinted_bot.db import Database
 from vinted_bot.db.repo import Query, Repo
+from vinted_bot.engine import ai as engine_ai
 from vinted_bot.engine.ai import GATE_WAIT_S, QUEUE_LIMIT, AiRunner
 from vinted_bot.engine.poller import Poller
 from vinted_bot.vinted.client import VintedClient
@@ -233,6 +236,72 @@ async def test_nothing_is_wanted_until_a_model_is_connected(repo: Repo) -> None:
     query = await a_search(repo)
     runner = AiRunner(repo=repo, hub=AiHub(repo, httpx.AsyncClient()))
     assert runner.wanted(query) is False
+
+
+async def test_todays_spend_counts_answers_that_never_became_a_verdict(repo: Repo) -> None:
+    """Otherwise a model that keeps answering off the schema spends past the daily limit."""
+    query = await a_search(repo)
+    await found(repo, query, [])
+    unreadable = Endpoint(chat_reply("not json", cost=0.0004), chat_reply("still not", cost=0.0004))
+    hub = await connected(repo, unreadable)
+    await AiRunner(repo=repo, hub=hub).handle(query, sneaker(), None)
+    assert await hub.spent_today() == (0, 0.0008)
+
+
+async def test_an_emptied_daily_limit_stays_empty(repo: Repo) -> None:
+    """Saving no limit used to bring the $0.50 default back."""
+    hub = AiHub(repo, httpx.AsyncClient())
+    await hub.save(openrouter(daily_budget_usd=None), preset="openrouter")
+    config = await AiHub(repo, httpx.AsyncClient()).config()
+    assert config is not None and config.daily_budget_usd is None
+
+
+async def test_a_database_error_costs_one_verdict_not_the_worker(
+    repo: Repo, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The worker's crash used to take the whole app down with it."""
+    query = await a_search(repo)
+    await found(repo, query, [])
+    runner = AiRunner(repo=repo, hub=await connected(repo, Endpoint(chat_reply(verdict_content()))))
+    real = repo.ai_cached
+    calls = 0
+
+    async def locked_once(item_id: int, wish_hash: str) -> Any:
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            raise sqlite3.OperationalError("database is locked")
+        return await real(item_id, wish_hash)
+
+    monkeypatch.setattr(repo, "ai_cached", locked_once)
+    stop = asyncio.Event()
+    running = asyncio.create_task(runner.run(stop))
+    await runner.submit(query, sneaker(), None)
+    await runner.submit(query, sneaker(), None)
+    await asyncio.wait_for(runner.drain(), 5)
+    stop.set()
+    await asyncio.wait_for(running, 5)
+    assert (await query_item(repo, query))["ai_state"] == "done"
+
+
+async def test_a_slow_model_gets_its_own_timeout_after_waiting_its_turn(
+    repo: Repo, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The Codex CLI may take two minutes, but the runner cut every call off at 90 s."""
+    monkeypatch.setattr(engine_ai, "JUDGE_WAIT_S", 0.05)
+    query = await a_search(repo)
+    await found(repo, query, [])
+    hub = AiHub(repo, Endpoint(chat_reply(verdict_content())).client())
+    await hub.save(openrouter(timeout_s=2.0), preset="openrouter")
+    judge = hub.judge
+
+    async def slow(*args: Any, **kwargs: Any) -> Any:
+        await asyncio.sleep(0.2)
+        return await judge(*args, **kwargs)
+
+    monkeypatch.setattr(hub, "judge", slow)
+    await AiRunner(repo=repo, hub=hub).handle(query, sneaker(), None)
+    assert (await query_item(repo, query))["ai_state"] == "done"
 
 
 async def test_todays_spend_counts_the_verdicts(repo: Repo) -> None:

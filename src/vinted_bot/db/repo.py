@@ -1742,6 +1742,9 @@ class Repo:
             # Verdicts only matter while their listing might be found again, and today's
             # count for the AI budget.
             await conn.execute("DELETE FROM ai_verdicts WHERE created_at < ?", (cutoff,))
+            await conn.execute(
+                "DELETE FROM ai_spend_without_verdict WHERE created_at < ?", (cutoff,)
+            )
             return removed
 
     async def recent_items(self, limit: int = 50) -> list[aiosqlite.Row]:
@@ -1995,12 +1998,22 @@ class Repo:
             if gate:
                 await _settle_gate(conn, query_id, item_id, verdict=None, now=int(time.time()))
 
+    async def ai_spent_without_verdict(self, cost_usd: float) -> None:
+        """Keep what a call that ended without a verdict (an unreadable answer) cost."""
+        await self._db.execute(
+            "INSERT INTO ai_spend_without_verdict (cost_usd, created_at) VALUES (?, ?)",
+            (cost_usd, int(time.time())),
+        )
+
     async def ai_spent_since(self, since: int) -> tuple[int, float]:
-        """How many verdicts were asked for since a moment, and what they cost in dollars."""
+        """How many verdicts were asked for since a moment, and what they cost in dollars,
+        the calls that ended without one included."""
         row = await self._db.fetch_one(
-            "SELECT COUNT(*) AS n, COALESCE(SUM(cost_usd), 0) AS cost FROM ai_verdicts "
-            "WHERE created_at >= ?",
-            (since,),
+            "SELECT (SELECT COUNT(*) FROM ai_verdicts WHERE created_at >= :since) AS n, "
+            "(SELECT COALESCE(SUM(cost_usd), 0) FROM ai_verdicts WHERE created_at >= :since) "
+            "+ (SELECT COALESCE(SUM(cost_usd), 0) FROM ai_spend_without_verdict "
+            "WHERE created_at >= :since) AS cost",
+            {"since": since},
         )
         return (int(row["n"]), float(row["cost"])) if row else (0, 0.0)
 

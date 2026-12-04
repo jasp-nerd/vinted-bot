@@ -15,7 +15,10 @@ def service(http: httpx.AsyncClient, cfg: AiConfig | None = None, spent: float =
     async def spent_today() -> float:
         return spent
 
-    return AiService(cfg or openrouter(), http, spent_today=spent_today)
+    async def record_spend(cost_usd: float) -> None:
+        return None
+
+    return AiService(cfg or openrouter(), http, spent_today=spent_today, record_spend=record_spend)
 
 
 async def test_a_verdict_comes_back() -> None:

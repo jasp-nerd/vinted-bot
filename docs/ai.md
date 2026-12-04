@@ -153,8 +153,9 @@ Ways to keep the bill small:
 - A listing is judged once per wish and model: found by two searches with the same wish, it
   costs one call.
 - **Daily limit**, in Settings, AI verdict, $0.50 unless you change it. Past it, alerts go
-  out without a verdict until midnight. Only providers that report a cost count towards it,
-  OpenRouter among them.
+  out without a verdict until midnight. Leave it empty for no limit. Only providers that
+  report a cost count towards it, OpenRouter among them, and an answer the model got wrong
+  counts too, since it was paid for.
 - **Photos** are a per-search switch. They cost more and help most where the photo says
   more than the text: wear, stains, fakes.
 - On OpenRouter, the key's own spending limit is a hard stop.

@@ -16,7 +16,7 @@ from typing import Any
 import pytest
 
 from tests.conftest import ScriptedTransport
-from vinted_bot.config import Settings
+from vinted_bot.config import MAX_BACKOFF_S, Settings
 from vinted_bot.db.repo import Repo
 from vinted_bot.engine import poller as poller_module
 from vinted_bot.engine.poller import Poller
@@ -278,6 +278,16 @@ async def test_rate_limiting_waits_exactly_as_long_as_asked(
     assert await db.fetch_one("SELECT 1 FROM sessions WHERE tld = 'fr'") is not None, (
         "a rate limit is not a reason to throw away a working session"
     )
+
+
+async def test_a_very_long_rate_limit_wait_is_capped_like_the_backoff(
+    transport: ScriptedTransport, repo: Repo, settings: Settings, db: Any
+) -> None:
+    """Longer than that, the health check took a waiting search for a stuck one."""
+    poller, _ = await make_poller(transport, repo, settings, db=db)
+    transport.queue_status(429, "slow down", **{"retry-after": "7200"})
+
+    assert await poller.tick() == MAX_BACKOFF_S
 
 
 async def test_an_expired_token_is_replaced_and_the_next_check_works(
