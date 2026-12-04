@@ -36,6 +36,8 @@ CONCURRENCY = 4
 
 # Today's reported spend in dollars, counted from the verdicts kept in the database.
 SpentToday = Callable[[], Awaitable[float]]
+# Keeps what a call that ended without a verdict cost, so the daily budget counts it.
+RecordSpend = Callable[[float], Awaitable[None]]
 
 
 class ConnectionResult(BaseModel):
@@ -58,10 +60,18 @@ def _today() -> date:
 class AiService:
     """One AI connection with its budget and concurrency limit."""
 
-    def __init__(self, cfg: AiConfig, http: httpx.AsyncClient, *, spent_today: SpentToday) -> None:
+    def __init__(
+        self,
+        cfg: AiConfig,
+        http: httpx.AsyncClient,
+        *,
+        spent_today: SpentToday,
+        record_spend: RecordSpend,
+    ) -> None:
         self.cfg = cfg
         self._provider = make_provider(cfg, http)
         self._spent_today = spent_today
+        self._record_spend = record_spend
         self._slots = asyncio.Semaphore(1 if self._provider.slow else CONCURRENCY)
         self._budget_warned_on: date | None = None
 
@@ -96,6 +106,8 @@ class AiService:
                     )
         except AiError as exc:
             log.warning("ai.failed", item_id=item.item_id, code=exc.code, detail=exc.detail[:200])
+            if exc.cost_usd:
+                await self._record_spend(exc.cost_usd)
             return None
         except TimeoutError:
             log.warning("ai.failed", item_id=item.item_id, code="timeout")

@@ -72,7 +72,12 @@ class AiHub:
             if cfg is None:
                 self._service = None
                 return
-            self._service = AiService(cfg, self._http, spent_today=self._spent_today)
+            self._service = AiService(
+                cfg,
+                self._http,
+                spent_today=self._spent_today,
+                record_spend=self._repo.ai_spent_without_verdict,
+            )
             log.info("ai.connected", provider=cfg.provider, model=cfg.model)
 
     async def _spent_today(self) -> float:
@@ -87,7 +92,9 @@ class AiHub:
     async def save(self, cfg: AiConfig, *, preset: str | None) -> None:
         """Keep a new connection and start using it at once."""
         await self._repo.set_state_value(
-            CONFIG_KEY, cfg.model_dump_json(exclude={"api_key"}, exclude_none=True)
+            # None is kept: an empty daily limit means no limit, not the default.
+            CONFIG_KEY,
+            cfg.model_dump_json(exclude={"api_key"}),
         )
         if cfg.api_key is not None:
             await self._repo.set_state_value(KEY_KEY, cfg.api_key.get_secret_value())

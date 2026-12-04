@@ -53,7 +53,7 @@ becomes the text of its GitHub release, so write it for the people running the a
 - **Pruning old listings keeps one an alert is still waiting to send.**
 - **A webhook's answer is taken for what it means.** A 400 was retried six times with the
   same payload, a 401 or 403 never switched the place off, and a 429's Retry-After was
-  ignored.
+  ignored. A 408 or 425 is tried again.
 - **An Apprise place with several addresses no longer sends an alert twice** to the
   services that got it when another failed.
 - **Telegram is paced per chat**, so two topics of one group no longer send twice what

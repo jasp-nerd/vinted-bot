@@ -146,7 +146,10 @@ async def ask[Shape: BaseModel](
         try:
             answer = await provider.complete(prompt)
         except AiError as exc:
+            if exc.cost_usd is not None:
+                spent = (spent or 0.0) + exc.cost_usd
             if exc.code != "bad_output" or attempt == ATTEMPTS - 1:
+                exc.cost_usd = spent
                 raise
             log.info("ai.reply_unreadable", attempt=attempt + 1)
             continue
@@ -156,7 +159,7 @@ async def ask[Shape: BaseModel](
             return shape.model_validate(answer.content), answer, spent
         except ValidationError as exc:
             if attempt == ATTEMPTS - 1:
-                raise AiError("bad_output", str(exc)[:200]) from exc
+                raise AiError("bad_output", str(exc)[:200], cost_usd=spent) from exc
             log.info("ai.reply_off_schema", attempt=attempt + 1)
     raise AssertionError("unreachable: the last attempt always returns or raises")
 

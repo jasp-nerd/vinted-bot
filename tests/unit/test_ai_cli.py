@@ -177,6 +177,12 @@ async def test_command_that_hangs_is_killed_at_the_timeout(
     assert caught.value.code == "timeout"
 
 
+async def test_a_command_with_unbalanced_quotes_is_rejected_with_a_reason() -> None:
+    with pytest.raises(AiError) as caught:
+        await CommandProvider(command_config(command='codex exec "--schema')).complete(prompt())
+    assert caught.value.code == "rejected"
+
+
 async def test_empty_command_is_not_installed() -> None:
     with pytest.raises(AiError) as caught:
         await CommandProvider(command_config(command="  ")).complete(prompt())

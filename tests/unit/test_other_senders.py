@@ -414,6 +414,12 @@ async def test_a_payload_the_webhook_rejects_is_not_sent_again() -> None:
     assert (result.retry, result.held, result.permanent_error) == ([], [], None)
 
 
+async def test_a_webhook_that_timed_out_on_its_side_is_tried_again() -> None:
+    result = await hook(Recorder(httpx.Response(408))).send([notification(1)])
+
+    assert (result.retry, result.permanent_error) == ([1], None)
+
+
 async def test_a_webhook_asking_us_to_wait_is_waited_for() -> None:
     recorder = Recorder(httpx.Response(429, headers={"Retry-After": "3"}))
 

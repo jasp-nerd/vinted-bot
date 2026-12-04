@@ -227,12 +227,18 @@ def _retry_after(response: httpx.Response) -> float:
         return 1.0
 
 
+# Client errors that say "not now" rather than "not this": the endpoint timed out waiting
+# for us, or wants the request again later.
+_TRY_AGAIN = frozenset({httpx.codes.REQUEST_TIMEOUT, httpx.codes.TOO_EARLY})
+
+
 def _outcome(response: httpx.Response, outbox_ids: list[int]) -> SendResult:
     """What the endpoint's answer means for these notifications.
 
-    Only a server error is tried again. A 400 rejected this payload, and sending the same
-    one again gets the same answer; a 401 or 403 refuses us altogether, which only a
-    change to the destination fixes; a 429 asks us to wait, and does not use up a try.
+    Only a server error, a 408 or a 425 is tried again. A 400 rejected this payload, and
+    sending the same one again gets the same answer; a 401 or 403 refuses us altogether,
+    which only a change to the destination fixes; a 429 asks us to wait, and does not use
+    up a try.
     """
     status = response.status_code
     if response.is_success:
@@ -247,6 +253,6 @@ def _outcome(response: httpx.Response, outbox_ids: list[int]) -> SendResult:
         return SendResult.slow_down(
             outbox_ids, "the endpoint asked us to slow down (429)", _retry_after(response)
         )
-    if status < httpx.codes.INTERNAL_SERVER_ERROR:
+    if status < httpx.codes.INTERNAL_SERVER_ERROR and status not in _TRY_AGAIN:
         return SendResult(error=f"the endpoint rejected it ({status})")
     return SendResult.transient(outbox_ids, f"the endpoint answered {status}")

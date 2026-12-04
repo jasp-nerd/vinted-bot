@@ -290,7 +290,7 @@
       </div>
       <fieldset class="choices choices--3" style="border:0;padding:0;margin:0">
         <legend class="label" style="margin-bottom:8px">What the AI does</legend>
-        {% for v, t, dsc in [("off", "Nothing", "The wish is kept, the AI isn't asked"), ("annotate", "Add its verdict to alerts", "The alert goes out at once; the verdict follows"), ("gate", "Only alert on a match", "Waits up to 8 seconds; skipped finds stay on Finds")] %}
+        {% for v, t, dsc in [("off", "Nothing", "The wish is kept, the AI isn't asked"), ("annotate", "Add its verdict to alerts", "The alert goes out at once; the verdict follows"), ("gate", "Only alert on a match", "Waits up to 8 seconds; skipped finds are listed under Not sent")] %}
         <label class="choice choice--card"><input type="radio" name="ai_mode" value="{{ v }}"{% if f.ai_mode == v %} checked{% endif %}><span class="choice__text"><span class="choice__title">{{ t }}</span><span class="choice__desc">{{ dsc }}</span></span><span class="choice__tick">{{ ui.icon("check") }}</span></label>
         {% endfor %}
       </fieldset>
