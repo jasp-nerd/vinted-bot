@@ -32,6 +32,9 @@ becomes the text of its GitHub release, so write it for the people running the a
 
 ### Fixed
 
+- **The dashboard works again on a fresh install.** Every page said "Internal Server
+  Error" since a library vinted-bot uses (opentelemetry-api 1.46) changed under FastAPI
+  on 4 December. vinted-bot doesn't use that part of FastAPI, so it is now switched off.
 - **Alerts whose sender crashed are tried again** instead of waiting, marked as sending,
   until the next restart, by which time they had usually expired.
 - **A search Vinted keeps refusing is paused** with a status notice and the reason on its

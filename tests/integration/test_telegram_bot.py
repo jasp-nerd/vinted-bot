@@ -24,6 +24,7 @@ from aiogram.methods import (
 from aiogram.methods.base import TelegramMethod, TelegramType
 from aiogram.types import (
     AcceptedGiftTypes,
+    BotFullInfo,
     CallbackQuery,
     ChatFullInfo,
     InlineKeyboardButton,
@@ -357,7 +358,24 @@ class RecordingSession(BaseSession):
         timeout: int | None = None,  # noqa: ASYNC109 - the signature aiogram defines
     ) -> Any:
         if isinstance(method, GetMe):
-            return User(id=1, is_bot=True, first_name="vinted-bot", username="vinted_alerts_bot")
+            return BotFullInfo(
+                id=1,
+                is_bot=True,
+                first_name="vinted-bot",
+                username="vinted_alerts_bot",
+                can_join_groups=True,
+                can_read_all_group_messages=False,
+                supports_guest_queries=False,
+                supports_inline_queries=False,
+                needs_inline_query_location=False,
+                can_connect_to_business=False,
+                has_main_web_app=False,
+                has_topics_enabled=False,
+                allows_users_to_create_topics=False,
+                has_topic_sidebar=False,
+                can_manage_bots=False,
+                supports_join_request_queries=False,
+            )
         self.calls.append(method)
         if isinstance(method, (SendMessage, EditMessageText)):
             return telegram_message(PAIRED_CHAT, str(method.text))
