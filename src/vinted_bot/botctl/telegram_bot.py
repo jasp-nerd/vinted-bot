@@ -34,6 +34,7 @@ from aiogram import Bot, Dispatcher, F
 from aiogram.exceptions import TelegramAPIError, TelegramBadRequest, TelegramMigrateToChat
 from aiogram.filters import Command, CommandObject
 from aiogram.types import (
+    BotCommand,
     CallbackQuery,
     Chat,
     InlineKeyboardButton,
@@ -732,6 +733,31 @@ def build_dispatcher(
     return dispatcher
 
 
+# What Telegram suggests when someone types "/" in a chat with the bot. /start is left
+# out: it only means something with a pairing code.
+COMMAND_MENU = (
+    ("list", "Your searches and how each is doing"),
+    ("status", "Is everything still running"),
+    ("pause", "Stop a search: /pause 3"),
+    ("resume", "Restart a search: /resume 3"),
+    ("remove", "Delete a search: /remove 3"),
+    ("add", "Watch a Vinted search link: /add <link>"),
+    ("dashboard", "The link to your dashboard"),
+    ("help", "Every command, and what pasting a link does"),
+)
+
+
+async def publish_commands(bot: Bot) -> None:
+    """Register the command menu at every start, so it follows the running version. A
+    refusal costs the menu, never the bot."""
+    try:
+        await bot.set_my_commands(
+            [BotCommand(command=name, description=text) for name, text in COMMAND_MENU]
+        )
+    except TelegramAPIError as exc:
+        log.warning("telegram.commands_not_set", error=str(exc))
+
+
 async def run_bot(
     token: str,
     *,
@@ -750,6 +776,7 @@ async def run_bot(
     dispatcher = build_dispatcher(repo, default_interval_s=default_interval_s, settings=settings)
     try:
         async with asyncio.timeout(REFRESH_CHATS_S):
+            await publish_commands(bot)
             await refresh_chats(bot, repo)
     except TimeoutError:
         log.info("telegram.chat_refresh_slow")

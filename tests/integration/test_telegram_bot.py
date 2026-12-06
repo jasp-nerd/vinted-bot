@@ -12,6 +12,7 @@ import pytest
 from aiogram import Bot
 from aiogram.client.session.base import BaseSession
 from aiogram.exceptions import TelegramAPIError, TelegramBadRequest, TelegramMigrateToChat
+from aiogram.filters import Command
 from aiogram.methods import (
     AnswerCallbackQuery,
     DeleteMessage,
@@ -20,6 +21,7 @@ from aiogram.methods import (
     GetChat,
     GetMe,
     SendMessage,
+    SetMyCommands,
 )
 from aiogram.methods.base import TelegramMethod, TelegramType
 from aiogram.types import (
@@ -37,6 +39,7 @@ from aiogram.types import (
 from tests.conftest import telegram_message
 from vinted_bot import managed
 from vinted_bot.botctl.telegram_bot import (
+    COMMAND_MENU,
     add_link_text,
     add_search_text,
     apply_action,
@@ -47,6 +50,7 @@ from vinted_bot.botctl.telegram_bot import (
     done_markup,
     keep_running,
     list_text,
+    publish_commands,
     refresh_chats,
     remove_prompt,
     set_paused_text,
@@ -381,7 +385,7 @@ class RecordingSession(BaseSession):
             return telegram_message(PAIRED_CHAT, str(method.text))
         if isinstance(method, EditMessageReplyMarkup):
             return telegram_message(PAIRED_CHAT, "alert")
-        if isinstance(method, (AnswerCallbackQuery, DeleteMessage)):
+        if isinstance(method, (AnswerCallbackQuery, DeleteMessage, SetMyCommands)):
             return True
         if isinstance(method, GetChat):
             answer = self.chats.get(str(method.chat_id))
@@ -803,3 +807,22 @@ async def test_add_points_at_the_search_already_watching_the_link(repo: Repo) ->
 
     assert reply.startswith("You already watch this search: “nike air”.")
     assert len(await repo.list_queries()) == 1
+
+
+async def test_starting_puts_the_commands_in_telegrams_menu(bot: Bot) -> None:
+    """Without it, typing "/" in a chat with the bot suggested nothing (#52)."""
+    await publish_commands(bot)
+    [call] = session(bot).calls
+    assert isinstance(call, SetMyCommands)
+    assert [c.command for c in call.commands] == [name for name, _ in COMMAND_MENU]
+
+
+def test_the_menu_lists_every_command_the_bot_answers(repo: Repo) -> None:
+    answered = {
+        command
+        for handler in build_dispatcher(repo).message.handlers
+        for flt in handler.filters or []
+        if isinstance(flt.callback, Command)
+        for command in flt.callback.commands
+    }
+    assert answered - {"start"} == {name for name, _ in COMMAND_MENU}
