@@ -11,7 +11,12 @@ from typing import Any
 import pytest
 from aiogram import Bot
 from aiogram.client.session.base import BaseSession
-from aiogram.exceptions import TelegramAPIError, TelegramBadRequest, TelegramMigrateToChat
+from aiogram.exceptions import (
+    TelegramAPIError,
+    TelegramBadRequest,
+    TelegramMigrateToChat,
+    TelegramNetworkError,
+)
 from aiogram.filters import Command
 from aiogram.methods import (
     AnswerCallbackQuery,
@@ -38,6 +43,7 @@ from aiogram.types import (
 
 from tests.conftest import telegram_message
 from vinted_bot import managed
+from vinted_bot.botctl import telegram_bot
 from vinted_bot.botctl.telegram_bot import (
     COMMAND_MENU,
     add_link_text,
@@ -826,3 +832,30 @@ def test_the_menu_lists_every_command_the_bot_answers(repo: Repo) -> None:
         for command in flt.callback.commands
     }
     assert answered - {"start"} == {name for name, _ in COMMAND_MENU}
+
+
+async def test_a_network_error_at_start_is_tried_again(
+    repo: Repo, settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A network not up yet when the app started ended the bot until a restart (#50)."""
+    monkeypatch.setattr(telegram_bot, "NETWORK_RETRY_FIRST_S", 0.01)
+    attempts: list[str] = []
+    running = asyncio.Event()
+
+    async def offline_once(token: str, *, stop: asyncio.Event, **_: Any) -> None:
+        attempts.append(token)
+        if len(attempts) == 1:
+            raise TelegramNetworkError(method=GetMe(), message="Cannot connect to host")
+        running.set()
+        await stop.wait()
+
+    monkeypatch.setattr(telegram_bot, "run_bot", offline_once)
+    await managed.set_telegram_token(repo, TOKEN_A)
+    stop = asyncio.Event()
+    task = asyncio.create_task(
+        keep_running(settings, repo, stop=stop, token_changed=asyncio.Event())
+    )
+    await asyncio.wait_for(running.wait(), 2)
+    stop.set()
+    await task
+    assert attempts == [TOKEN_A, TOKEN_A]

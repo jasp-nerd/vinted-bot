@@ -510,6 +510,15 @@ async def test_a_refusal_is_reported_with_what_telegram_said() -> None:
     ]
 
 
+async def test_a_delivered_status_notice_logs_no_error() -> None:
+    """Every notice used to log telegram.rejected_payload though it arrived (#51)."""
+    with structlog.testing.capture_logs() as events:
+        failure = await sender(Recorder()).send_status("vinted.fr is blocking requests")
+
+    assert failure is None
+    assert [e["event"] for e in events if e["log_level"] == "error"] == []
+
+
 async def test_listings_after_a_rate_limit_wait_without_spending_a_try() -> None:
     recorder = Recorder(
         httpx.Response(429, json={"ok": False, "parameters": {"retry_after": 3}}),

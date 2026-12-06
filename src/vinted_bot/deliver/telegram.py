@@ -640,9 +640,11 @@ def _refs(method: str, body: dict[str, Any], outbox_ids: list[int]) -> dict[int,
 
 
 def _rejected(result: SendResult) -> bool:
-    """Refused outright: not delivered, not worth retrying, and the destination is fine."""
+    """Refused outright: not delivered, not worth retrying, and the destination is fine.
+    A status notice has nothing to deliver, so its success only differs by having no error."""
     return (
-        not result.delivered
+        result.error is not None
+        and not result.delivered
         and not result.retry
         and not result.held
         and result.permanent_error is None
