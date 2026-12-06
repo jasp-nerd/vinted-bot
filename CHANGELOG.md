@@ -6,11 +6,24 @@ becomes the text of its GitHub release, so write it for the people running the a
 
 ## [Unreleased]
 
+## [2.5.1] - 2026-12-06
+
 ### Added
 
 - **Telegram suggests the bot's commands** when you type `/` in a chat with it
   ([#52](https://github.com/jasp-nerd/vinted-bot/issues/52)). The menu is registered at
   every start.
+
+### Fixed
+
+- **Telegram commands come back after a network that was down at startup**
+  ([#50](https://github.com/jasp-nerd/vinted-bot/issues/50)). After a reboot where the
+  network came up a little late, /status, /list and the buttons on alerts got no answer
+  until the app restarted. The bot now tries again, waiting longer each time, up to five
+  minutes.
+- **A delivered Telegram status notice no longer logs an error**
+  ([#51](https://github.com/jasp-nerd/vinted-bot/issues/51)), which made Telegram look
+  broken while every notice arrived.
 
 ## [2.5.0] - 2026-12-04
 
@@ -532,7 +545,8 @@ First version, never tagged as a release: polling with a stale-catalog watchdog,
 the total price including buyer protection, Discord, Telegram, ntfy, RSS and webhook
 delivery through a reliable outbox, and a web dashboard.
 
-[Unreleased]: https://github.com/jasp-nerd/vinted-bot/compare/v2.5.0...HEAD
+[Unreleased]: https://github.com/jasp-nerd/vinted-bot/compare/v2.5.1...HEAD
+[2.5.1]: https://github.com/jasp-nerd/vinted-bot/compare/v2.5.0...v2.5.1
 [2.5.0]: https://github.com/jasp-nerd/vinted-bot/compare/v2.4.0...v2.5.0
 [2.4.0]: https://github.com/jasp-nerd/vinted-bot/compare/v2.3.0...v2.4.0
 [2.3.0]: https://github.com/jasp-nerd/vinted-bot/compare/v2.2.1...v2.3.0

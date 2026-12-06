@@ -31,7 +31,12 @@ from typing import Any, Literal
 from urllib.parse import urlparse
 
 from aiogram import Bot, Dispatcher, F
-from aiogram.exceptions import TelegramAPIError, TelegramBadRequest, TelegramMigrateToChat
+from aiogram.exceptions import (
+    TelegramAPIError,
+    TelegramBadRequest,
+    TelegramMigrateToChat,
+    TelegramNetworkError,
+)
 from aiogram.filters import Command, CommandObject
 from aiogram.types import (
     BotCommand,
@@ -803,6 +808,42 @@ BotRunner = Callable[[str, asyncio.Event], Coroutine[Any, Any, None]]
 RECHECK_TOKEN_S = 30.0
 
 
+# How long the bot waits before trying Telegram again after a network error, doubling up to
+# the most.
+NETWORK_RETRY_FIRST_S = 5.0
+NETWORK_RETRY_MAX_S = 300.0
+
+
+async def _run_through_network_errors(
+    token: str, bot_stop: asyncio.Event, repo: Repo, settings: Settings
+) -> None:
+    """Run the bot until it stops, starting it again after a network error. Any other
+    error, such as a token Telegram refuses, ends it."""
+    pause = NETWORK_RETRY_FIRST_S
+    while not bot_stop.is_set():
+        try:
+            await run_bot(
+                token,
+                repo=repo,
+                stop=bot_stop,
+                default_interval_s=settings.poll_default_interval_s,
+                settings=settings,
+            )
+            return
+        except TelegramNetworkError as exc:
+            # aiogram retries getUpdates by itself, but not the getMe polling starts
+            # with: a network not up yet at boot ended the bot until a restart (#50).
+            log.warning("telegram_bot.offline", error=str(exc), retry_in_s=pause)
+        except Exception as exc:
+            # The message never holds the token: aiogram puts the method name in it.
+            log.exception("telegram_bot.failed", error=str(exc))
+            return
+        with contextlib.suppress(TimeoutError):
+            async with asyncio.timeout(pause):
+                await bot_stop.wait()
+        pause = min(pause * 2, NETWORK_RETRY_MAX_S)
+
+
 async def keep_running(
     settings: Settings,
     repo: Repo,
@@ -821,17 +862,7 @@ async def keep_running(
     """
 
     async def run_logged(token: str, bot_stop: asyncio.Event) -> None:
-        try:
-            await run_bot(
-                token,
-                repo=repo,
-                stop=bot_stop,
-                default_interval_s=settings.poll_default_interval_s,
-                settings=settings,
-            )
-        except Exception as exc:
-            # The message never holds the token: aiogram puts the method name in it.
-            log.exception("telegram_bot.failed", error=str(exc))
+        await _run_through_network_errors(token, bot_stop, repo, settings)
 
     start = run or run_logged
     current: str | None = None
