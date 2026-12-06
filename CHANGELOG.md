@@ -6,6 +6,12 @@ becomes the text of its GitHub release, so write it for the people running the a
 
 ## [Unreleased]
 
+### Added
+
+- **Telegram suggests the bot's commands** when you type `/` in a chat with it
+  ([#52](https://github.com/jasp-nerd/vinted-bot/issues/52)). The menu is registered at
+  every start.
+
 ## [2.5.0] - 2026-12-04
 
 ### Added
