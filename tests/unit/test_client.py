@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 import time
+from decimal import Decimal
 from pathlib import Path
 
 import pytest
@@ -71,27 +72,42 @@ async def test_each_check_of_a_search_misses_vinteds_two_minute_cache(
     client: VintedClient, transport: ScriptedTransport, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Vinted caches each search's answer for two minutes, shared by everyone asking it.
-    Trailing spaces in the words change nothing about the results but are part of that
-    cache's key, so a search checked every few seconds sees listings as they arrive."""
+    The lowest price is part of that cache's key, so moving it by less than a cent makes
+    each check of a search checked every few seconds see listings as they arrive."""
     sent: list[str] = []
-    for second in range(1_800_000_000, 1_800_000_180):
+    for second in range(1_800_000_000, 1_800_000_000 + 999):
         monkeypatch.setattr("vinted_bot.vinted.client.time.time", lambda second=second: second)
         transport.queue(ok(recorded("catalogue_fr.json")))
         await client.search("fr", {"search_text": "nike air", "brand_ids": "53"})
-        sent.append(transport.requests[-1]["params"]["search_text"])
+        sent.append(transport.requests[-1]["params"]["price_from"])
 
     assert len(set(sent)) == len(sent)
-    assert {text.rstrip(" ") for text in sent} == {"nike air"}
+    assert all(Decimal("0") < Decimal(price) < Decimal("0.01") for price in sent)
 
 
-async def test_a_search_without_words_misses_the_cache_too(
+async def test_the_words_are_sent_as_typed_so_an_isbn_still_finds_its_books(
     client: VintedClient, transport: ScriptedTransport
 ) -> None:
+    """Vinted looks a bare 13-digit code up in the ISBN field, and a trailing space turns
+    that into a plain word search that finds almost nothing (issue #55)."""
     transport.queue(ok(recorded("catalogue_fr.json")))
 
-    await client.search("fr", {"brand_ids": "53"})
+    await client.search("fr", {"search_text": "9788806222932"})
 
-    assert transport.requests[-1]["params"]["search_text"].strip() == ""
+    assert transport.requests[-1]["params"]["search_text"] == "9788806222932"
+
+
+@pytest.mark.parametrize("lowest", ["50", "0.5", "12.3"])
+async def test_a_listing_at_exactly_the_lowest_price_still_matches(
+    client: VintedClient, transport: ScriptedTransport, lowest: str
+) -> None:
+    for _ in range(3):
+        transport.queue(ok(recorded("catalogue_fr.json")))
+        await client.search("fr", {"search_text": "nike", "price_from": lowest, "price_to": "80"})
+        params = transport.requests[-1]["params"]
+
+        assert Decimal(lowest) - Decimal("0.01") < Decimal(params["price_from"]) < Decimal(lowest)
+        assert params["price_to"] == "80"
 
 
 async def test_many_searches_at_once_leave_no_faster_than_the_cap(

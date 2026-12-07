@@ -12,6 +12,7 @@ import asyncio
 import random
 import time
 from collections.abc import Callable
+from decimal import Decimal
 from http import HTTPStatus
 from typing import Any, Final, Literal, TypeVar
 
@@ -50,11 +51,14 @@ _TIME_SKEW_RANGE_S = (0, 180)
 
 # Vinted answers a search from a cache that it shares between everyone asking that same
 # search and refreshes every two minutes (measured November 2026: about ninety listings
-# land at once, on the same second from two different addresses). Trailing spaces in the
-# words change nothing about the results but are part of the cache's key, so each check
-# pads them with a count taken from the clock. Every second of this cycle gets its own
-# count, and the cycle is longer than the cache lives, so no check reads a stale answer.
-_CACHE_MISS_CYCLE_S = 180
+# land at once, on the same second from two different addresses). The lowest price is part
+# of the cache's key, so each check lowers it by less than a cent, by an amount taken from
+# the clock: every second of this cycle gets its own amount, and the cycle is longer than
+# the cache lives, so no check reads a stale answer. It goes down rather than up so a
+# listing at exactly the lowest price still matches. The words are left alone: padding
+# them broke Vinted's lookup of a bare ISBN or barcode (issue #55).
+_CACHE_MISS_CYCLE_S = 999
+_CACHE_MISS_STEP = Decimal("0.00001")
 
 # Vinted's ways of saying "your token is no longer valid" inside a body: the numeric code
 # of /api/v2, and the string code of the svc-* services.
@@ -68,6 +72,15 @@ _GONE_STATUSES: Final = frozenset({HTTPStatus.NOT_FOUND, HTTPStatus.GONE})
 
 _RequestStyle = Literal["catalogue", "api", "page"]
 _T = TypeVar("_T")
+
+
+def _cache_missing_floor(price_from: str | None, now: int) -> str:
+    """The search's lowest price, moved by less than a cent so this second's check is its
+    own entry in Vinted's cache. 50 becomes 49.99001 to 49.99999; none becomes 0.00001 to
+    0.00999."""
+    offset = (now % _CACHE_MISS_CYCLE_S + 1) * _CACHE_MISS_STEP
+    floor = Decimal(price_from) if price_from else Decimal(0)
+    return f"{floor - offset if floor > offset else offset:.5f}"
 
 
 class Pace:
@@ -128,8 +141,7 @@ class VintedClient:
             await self._pace.wait()
         query = urls.catalogue_params(params)
         now = int(time.time())
-        padding = " " * (now % _CACHE_MISS_CYCLE_S + 1)
-        query["search_text"] = query.get("search_text", "") + padding
+        query["price_from"] = _cache_missing_floor(query.get("price_from"), now)
         query["per_page"] = str(per_page)
         query["time"] = str(now - self._rng.randint(*_TIME_SKEW_RANGE_S))
         return await self._request(
