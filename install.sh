@@ -145,12 +145,19 @@ stop_everything() {
         pkill -f "$bin/vinted-bot run" 2>/dev/null || true
         pkill -f "vinted_bot run" 2>/dev/null || true
     fi
-    # Give it a moment to let go of the port.
+    # Wait until it has really gone, not just let go of the port: it closes the dashboard
+    # first and holds its one-copy lock until the rest has stopped, so a copy started in
+    # between finds it still there and leaves, and then nothing runs.
     i=0
-    while [ $i -lt 10 ] && port_answers; do
+    while [ $i -lt 20 ] && { still_running "$bin" || port_answers; }; do
         sleep 1
         i=$((i + 1))
     done
+}
+
+still_running() {
+    command -v pgrep >/dev/null 2>&1 || return 1
+    pgrep -f "$1/vinted-bot run" >/dev/null 2>&1 || pgrep -f "vinted_bot run" >/dev/null 2>&1
 }
 
 remove_autostart() {
