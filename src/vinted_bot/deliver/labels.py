@@ -56,6 +56,8 @@ class Labels:
     new_matches: str
     new_seller: str
     margin: str
+    shipping: str
+    free_shipping: str
 
 
 _CATALOGUE: dict[str, Labels] = {
@@ -92,6 +94,8 @@ _CATALOGUE: dict[str, Labels] = {
         new_matches="{n} new matches",
         new_seller="new seller",
         margin="margin",
+        shipping="Shipping",
+        free_shipping="Free shipping",
     ),
     "fr": Labels(
         locale="fr",
@@ -126,6 +130,8 @@ _CATALOGUE: dict[str, Labels] = {
         new_matches="{n} nouvelles annonces",
         new_seller="nouveau vendeur",
         margin="marge",
+        shipping="Livraison",
+        free_shipping="Livraison gratuite",
     ),
     "de": Labels(
         locale="de",
@@ -160,6 +166,8 @@ _CATALOGUE: dict[str, Labels] = {
         new_matches="{n} neue Treffer",
         new_seller="neuer Verkäufer",
         margin="Marge",
+        shipping="Versand",
+        free_shipping="Kostenloser Versand",
     ),
     "nl": Labels(
         locale="nl",
@@ -194,6 +202,8 @@ _CATALOGUE: dict[str, Labels] = {
         new_matches="{n} nieuwe resultaten",
         new_seller="nieuwe verkoper",
         margin="marge",
+        shipping="Verzending",
+        free_shipping="Gratis verzending",
     ),
     "es": Labels(
         locale="es",
@@ -228,6 +238,8 @@ _CATALOGUE: dict[str, Labels] = {
         new_matches="{n} nuevos resultados",
         new_seller="vendedor nuevo",
         margin="margen",
+        shipping="Envío",
+        free_shipping="Envío gratis",
     ),
     "it": Labels(
         locale="it",
@@ -262,6 +274,8 @@ _CATALOGUE: dict[str, Labels] = {
         new_matches="{n} nuovi risultati",
         new_seller="nuovo venditore",
         margin="margine",
+        shipping="Spedizione",
+        free_shipping="Spedizione gratuita",
     ),
     "pl": Labels(
         locale="pl",
@@ -296,6 +310,8 @@ _CATALOGUE: dict[str, Labels] = {
         new_matches="Nowe oferty: {n}",
         new_seller="nowy sprzedający",
         margin="marża",
+        shipping="Wysyłka",
+        free_shipping="Darmowa wysyłka",
     ),
     "lt": Labels(
         locale="lt",
@@ -330,6 +346,8 @@ _CATALOGUE: dict[str, Labels] = {
         new_matches="Nauji skelbimai: {n}",
         new_seller="naujas pardavėjas",
         margin="marža",
+        shipping="Siuntimas",
+        free_shipping="Nemokamas siuntimas",
     ),
     "cs": Labels(
         locale="cs",
@@ -364,6 +382,8 @@ _CATALOGUE: dict[str, Labels] = {
         new_matches="Nové inzeráty: {n}",
         new_seller="nový prodejce",
         margin="marže",
+        shipping="Doprava",
+        free_shipping="Doprava zdarma",
     ),
 }
 

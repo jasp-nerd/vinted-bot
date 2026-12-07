@@ -162,7 +162,9 @@ async def preview(request: Request) -> JSONResponse:
     )
     editing = request.query_params.get("search", "")
     typical = await context.repo.typical_prices(int(editing)) if editing.isdigit() else {}
-    outcome = judge(items, query, typical)
+    outcome = judge(
+        items, query, typical, excluded_everywhere=await context.repo.excluded_everywhere()
+    )
     now = int(time.time())
     newest = outcome.matched[0] if outcome.matched else None
     return JSONResponse(

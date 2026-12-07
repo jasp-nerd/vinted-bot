@@ -22,7 +22,9 @@ from typing import Any
 import apprise
 
 from vinted_bot.db.repo import PendingNotification
+from vinted_bot.deliver import contents
 from vinted_bot.deliver.base import SenderConfigError, SendResult
+from vinted_bot.deliver.enrich import Enrich, fill, wants_for
 from vinted_bot.deliver.render import BOT_NAME, ListingView, escape_markdown, view
 from vinted_bot.log import get_logger
 
@@ -75,7 +77,15 @@ def message(listing: ListingView, *, links_written_out: bool = False) -> tuple[s
         escape_markdown(listing.ai_warning) if listing.ai_warning else None,
         " · ".join(escape_markdown(value) for _, value in listing.facts),
         " · ".join(p for p in (seller, listing.rating) if p),
-        f"{listing.flag} {listing.site} · {escape_markdown(listing.search_name)}".strip(),
+        escape_markdown(listing.description) if listing.description else None,
+        " · ".join(
+            part
+            for part in (
+                f"{listing.flag} {listing.site}".strip() if listing.shows("found") else None,
+                escape_markdown(listing.search_name) if listing.shows("search") else None,
+            )
+            if part
+        ),
     ]
     links = [(labels.open, listing.url)]
     if listing.can_message:
@@ -130,7 +140,13 @@ class AppriseSender:
 
     kind = "apprise"
 
-    def __init__(self, config: dict[str, Any], *, dashboard_url: str | None = None) -> None:
+    def __init__(
+        self,
+        config: dict[str, Any],
+        *,
+        dashboard_url: str | None = None,
+        enrich: Enrich | None = None,
+    ) -> None:
         urls = _urls(config)
         self._apprise = apprise.Apprise()
         self._quiet = apprise.Apprise()
@@ -145,6 +161,9 @@ class AppriseSender:
             if not added:
                 raise SenderConfigError(f"Apprise does not recognise URL number {position}")
         self._dashboard_url = dashboard_url
+        self._shown = contents.shown(config)
+        self._wants = wants_for(config)
+        self._enrich = enrich
 
     @property
     def max_batch(self) -> int:
@@ -153,7 +172,11 @@ class AppriseSender:
     async def send(self, batch: list[PendingNotification]) -> SendResult:
         delivered: list[int] = []
         for notification in batch:
-            listing = view(notification, dashboard_url=self._dashboard_url)
+            listing = view(
+                await fill(self._enrich, self._wants, notification),
+                dashboard_url=self._dashboard_url,
+                shown=self._shown,
+            )
             services = self._quiet if listing.silent else self._apprise
             failed = reached = 0
             for group in sorted(self._groups):

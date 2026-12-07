@@ -11,6 +11,7 @@ sending one.
 
 from __future__ import annotations
 
+import dataclasses
 import re
 import time
 from dataclasses import dataclass
@@ -23,6 +24,7 @@ from pydantic import ValidationError
 from vinted_bot.ai.judge import Verdict
 from vinted_bot.db.repo import PendingNotification
 from vinted_bot.deals import Tier, deal_percent, tier_for
+from vinted_bot.deliver import contents
 from vinted_bot.deliver.labels import (
     MINUS,
     Labels,
@@ -51,6 +53,9 @@ MAX_TITLE = 120
 MAX_SEARCH_NAME = 60
 MAX_FACT = 60
 MAX_AI_LINE = 240
+# The start of the seller's description: enough to see measurements or a flaw mentioned,
+# short enough to keep the buttons on a phone screen.
+MAX_DESCRIPTION = 300
 # Searches on eBay past a dozen words find nothing; the first eighty characters of a
 # Vinted title are the brand and model, the rest is condition and size.
 MAX_QUERY = 80
@@ -147,6 +152,14 @@ class ListingView:
     # in; None without a verdict.
     ai_line: str | None = None
     ai_warning: str | None = None
+    # From the listing's page, for places that show them; see deliver/contents.py.
+    description: str | None = None
+    shipping: str | None = None
+    # The parts of an alert this place shows.
+    shown: frozenset[str] = contents.DEFAULT
+
+    def shows(self, part: str) -> bool:
+        return part in self.shown
 
     @property
     def headline(self) -> str:
@@ -214,17 +227,19 @@ class ListingView:
 
     @property
     def can_message(self) -> bool:
-        """Something left to ask about, and a seller to ask: without the seller's id the
-        link could only open the listing, which Open already does."""
-        return self.available and self.seller_id is not None
+        """Something left to ask about, and a seller to ask, and a place that shows the
+        button: without the seller's id the link could only open the listing, which Open
+        already does."""
+        return self.available and self.seller_id is not None and self.shows("message")
 
     @property
     def facts(self) -> list[tuple[str, str]]:
-        """Size, condition and brand, whichever the listing has, labelled."""
+        """Size, condition, brand and shipping, whichever the listing has, labelled."""
         pairs = [
             (self.labels.size, self.size),
             (self.labels.condition, self.condition),
             (self.labels.brand, self.brand),
+            (self.labels.shipping, self.shipping),
         ]
         return [(label, value) for label, value in pairs if value]
 
@@ -326,19 +341,38 @@ def _clip(text: str | None, limit: int) -> str | None:
 
 
 def _rating(
-    rating: float | None, reviews: int | None, country: str | None, labels: Labels
+    rating: float | None,
+    reviews: int | None,
+    country: str | None,
+    labels: Labels,
+    shown: frozenset[str],
 ) -> str | None:
     """Vinted's 0..1 reputation as the five-star figure people know, with its review count,
-    and the flag of the seller's country when a lookup told us it."""
-    if reviews == 0:
-        text = labels.new_seller
-    elif rating is None:
-        text = None
-    else:
-        stars = f"★ {round(rating * 50) / 10:.1f}"
-        text = f"{stars} ({reviews})" if reviews else stars
-    flag = country_flag(country) if country else ""
-    return " · ".join(part for part in (text, flag) if part) or None
+    and the flag of the seller's country when a lookup told us it. A place that asked for
+    the country gets its code too, since not every app draws flags."""
+    text = None
+    if "seller" in shown:
+        if reviews == 0:
+            text = labels.new_seller
+        elif rating is not None:
+            stars = f"★ {round(rating * 50) / 10:.1f}"
+            text = f"{stars} ({reviews})" if reviews else stars
+    place = ""
+    if country and "seller_country" in shown:
+        place = f"{country_flag(country)} {country.upper()}".strip()
+    elif country and "seller" in shown:
+        place = country_flag(country)
+    return " · ".join(part for part in (text, place) if part) or None
+
+
+def _shipping(notification: PendingNotification, labels: Labels) -> str | None:
+    details = notification.details
+    if details is None or details.shipping_price is None:
+        return None
+    if details.shipping_price == 0:
+        return labels.free_shipping
+    currency = details.shipping_currency or notification.item.currency
+    return format_money(details.shipping_price, currency, labels.locale)
 
 
 def ai_lines(stored: dict[str, Any] | None) -> tuple[str | None, str | None]:
@@ -356,8 +390,50 @@ def ai_lines(stored: dict[str, Any] | None) -> tuple[str | None, str | None]:
     return _clip(verdict.headline(), MAX_AI_LINE), _clip(verdict.warning(), MAX_AI_LINE)
 
 
-def view(notification: PendingNotification, *, dashboard_url: str | None) -> ListingView:
-    """Decide how one queued notification should read."""
+def view(
+    notification: PendingNotification,
+    *,
+    dashboard_url: str | None,
+    shown: frozenset[str] = contents.DEFAULT,
+) -> ListingView:
+    """Decide how one queued notification should read, showing what the place asked for."""
+    return _trim(_view(notification, dashboard_url=dashboard_url, shown=shown), shown)
+
+
+def _trim(listing: ListingView, shown: frozenset[str]) -> ListingView:
+    """Leave out what this place does not show, so the layouts need no checks of their own
+    beyond a few lines and buttons (`ListingView.shows`)."""
+
+    def keep(part: str, value: Any) -> Any:
+        return value if part in shown else None
+
+    return dataclasses.replace(
+        listing,
+        photos=listing.photos if "photo" in shown else (),
+        photo_search_url=listing.photo_search_url if {"photo", "photo_search"} <= shown else None,
+        typical=keep("typical", listing.typical),
+        deal=keep("typical", listing.deal),
+        asking=keep("asking", listing.asking),
+        margin=keep("margin", listing.margin),
+        size=keep("size", listing.size),
+        condition=keep("condition", listing.condition),
+        brand=keep("brand", listing.brand),
+        seller_login=keep("seller", listing.seller_login),
+        seller_url=keep("seller", listing.seller_url),
+        favourites=listing.favourites if "favourites" in shown else 0,
+        ai_line=keep("ai", listing.ai_line),
+        ai_warning=keep("ai", listing.ai_warning),
+        description=keep("description", listing.description),
+        shipping=keep("shipping", listing.shipping),
+        dashboard_url=keep("dashboard", listing.dashboard_url),
+        search_url=keep("dashboard", listing.search_url),
+        shown=shown,
+    )
+
+
+def _view(
+    notification: PendingNotification, *, dashboard_url: str | None, shown: frozenset[str]
+) -> ListingView:
     item = notification.item
     labels = labels_for(item.tld)
     currency = item.currency
@@ -405,7 +481,11 @@ def view(notification: PendingNotification, *, dashboard_url: str | None) -> Lis
         seller_login=_clip(item.seller_login, MAX_FACT),
         seller_url=item.seller_url,
         rating=_rating(
-            item.seller_rating, item.seller_feedback_count, notification.seller_country, labels
+            item.seller_rating,
+            item.seller_feedback_count,
+            notification.seller_country,
+            labels,
+            shown,
         ),
         site=f"vinted.{item.tld}",
         flag=site_flag(item.tld),
@@ -432,4 +512,9 @@ def view(notification: PendingNotification, *, dashboard_url: str | None) -> Lis
         photo_search_url=photo_search_url(photos[0]) if photos else None,
         ai_line=ai_line,
         ai_warning=ai_warning,
+        description=_clip(
+            notification.details.description if notification.details else None,
+            MAX_DESCRIPTION,
+        ),
+        shipping=_shipping(notification, labels),
     )

@@ -63,6 +63,8 @@ class Item(BaseModel):
     # three hundred are different offers, so notifications show both together.
     seller_feedback_count: int | None = None
 
+    # Whether Vinted marks the seller as a business; None when the source does not say.
+    seller_business: bool | None = None
     promoted: bool = False
     favourite_count: int = 0
     view_count: int = 0
@@ -149,6 +151,10 @@ class ItemSnapshot(BaseModel):
     condition: str | None = None
     color: str | None = None
     description: str | None = None
+    # The cheapest delivery the page offers the visitor, in their currency; free shows 0.
+    # None when the page does not say, or the seller only offers pickup.
+    shipping_price: Decimal | None = None
+    shipping_currency: str | None = None
     seller_id: int | None = None
     seller_login: str | None = None
     # Vinted's 0-1 reputation, the same scale as `Item.seller_rating`. None without reviews.
@@ -308,6 +314,7 @@ def parse_item(payload: dict[str, Any], tld: str, *, keep_raw: bool = False) -> 
         seller_id=coerce_int(first_of(user, "id")) or coerce_int(first_of(payload, "user_id")),
         seller_rating=coerce_float(first_of(user, "feedback_reputation")),
         seller_feedback_count=coerce_int(first_of(user, "feedback_count")),
+        seller_business=user["business"] if isinstance(user.get("business"), bool) else None,
         promoted=bool(first_of(payload, "promoted") or False),
         favourite_count=coerce_int(first_of(payload, "favourite_count")) or 0,
         view_count=coerce_int(first_of(payload, "view_count")) or 0,

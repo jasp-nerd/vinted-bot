@@ -19,14 +19,21 @@ be able to say why.
 from __future__ import annotations
 
 import re
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from decimal import Decimal
+from functools import lru_cache
 
 from vinted_bot.db.repo import Query
 from vinted_bot.deals import deal_percent, site_currency
 from vinted_bot.engine.rates import convert
-from vinted_bot.engine.validation import TITLE_REGEX_FLAGS, fold
+from vinted_bot.engine.validation import (
+    TITLE_REGEX_FLAGS,
+    ExcludedWord,
+    InvalidInputError,
+    excluded_word,
+    fold,
+)
 from vinted_bot.vinted.models import Item, SellerProfile
 
 # Vinted's own rating is a fraction; people think in stars.
@@ -65,16 +72,36 @@ def _word_pattern(term: str, *, prefix: bool = False) -> re.Pattern[str] | None:
     return re.compile(rf"(?<!\w){re.escape(folded)}{tail}")
 
 
+@dataclass(frozen=True, slots=True)
+class _Exclusion:
+    rule: ExcludedWord
+    pattern: re.Pattern[str]
+
+
+@lru_cache(maxsize=64)
+def exclusions(words: tuple[str, ...]) -> tuple[_Exclusion, ...]:
+    """Excluded words compiled once, for a search's own list or the list for every search.
+
+    A word that no longer reads as a rule (stored by hand, or by a version that checked
+    less) is left out rather than stopping the search.
+    """
+    compiled = []
+    for text in words:
+        try:
+            rule = excluded_word(text)
+        except InvalidInputError:
+            continue
+        if (pattern := _word_pattern(rule.word)) is not None:
+            compiled.append(_Exclusion(rule, pattern))
+    return tuple(compiled)
+
+
 class Rules:
     """A search's text rules, compiled once for the life of its poller."""
 
     def __init__(self, query: Query) -> None:
         self.query = query
-        self._banned = [
-            (word, pattern)
-            for word in query.banned_keywords
-            if (pattern := _word_pattern(word)) is not None
-        ]
+        self._banned = exclusions(tuple(query.banned_keywords))
         # Each term is a list of alternatives, any one of which satisfies it. Must-include
         # words match word beginnings: someone who asks for "jean" wants the jeans too.
         self._include = [
@@ -93,25 +120,68 @@ class Rules:
         *,
         blocked_sellers: frozenset[int] = frozenset(),
         rates: Mapping[str, Decimal] | None = None,
+        excluded_everywhere: Sequence[str] = (),
     ) -> Rejection | None:
         """Return why this listing should be skipped, or None if it passes the cheap rules.
 
         `rates` are euro exchange rates (see engine/rates.py), needed only by searches
-        whose sites price in more than one currency.
+        whose sites price in more than one currency. `excluded_everywhere` is the list
+        of words left out of every search, from the dashboard's Settings.
         """
+        rates = rates or {}
         return (
-            _check_origin(item, blocked_sellers)
+            _check_origin(item, self.query, blocked_sellers)
+            or self._check_words(item, self._banned, rates, everywhere=False)
+            or self._check_words(
+                item, exclusions(tuple(excluded_everywhere)), rates, everywhere=True
+            )
             or self._check_text(item)
-            or _check_price(item, self.query, rates or {})
+            or _check_price(item, self.query, rates)
             or _check_margin(item, self.query)
             or self._check_condition(item)
         )
 
+    def _check_words(
+        self,
+        item: Item,
+        words: Sequence[_Exclusion],
+        rates: Mapping[str, Decimal],
+        *,
+        everywhere: bool,
+    ) -> Rejection | None:
+        if not words:
+            return None
+        text = fold(" ".join(filter(None, [item.title, item.brand])))
+        where = " (left out of every search)" if everywhere else ""
+        for exclusion in words:
+            if not exclusion.pattern.search(text):
+                continue
+            rule = exclusion.rule
+            if rule.above is None and rule.below is None:
+                return Rejection("banned_keyword", f"title contains {rule.word!r}{where}")
+            # A price rule that cannot be judged (no price, no exchange rate) lets the
+            # listing through, like every other filter that cannot be judged.
+            payable = _payable(item, self.query, rates)
+            if payable is None:
+                continue
+            amount, shown = payable
+            own = site_currency(self.query.tld)
+            if rule.above is not None and amount > rule.above:
+                return Rejection(
+                    "banned_keyword",
+                    f"title contains {rule.word!r} and costs {shown}, over {rule.above} {own}"
+                    f"{where}",
+                )
+            if rule.below is not None and amount < rule.below:
+                return Rejection(
+                    "banned_keyword",
+                    f"title contains {rule.word!r} and costs {shown}, under {rule.below} {own}"
+                    f"{where}",
+                )
+        return None
+
     def _check_text(self, item: Item) -> Rejection | None:
         text = fold(" ".join(filter(None, [item.title, item.brand])))
-        for word, pattern in self._banned:
-            if pattern.search(text):
-                return Rejection("banned_keyword", f"title contains {word!r}")
         for term, alternatives in self._include:
             if not any(pattern.search(text) for pattern in alternatives):
                 return Rejection("missing_keyword", f"title lacks {term!r}")
@@ -131,7 +201,7 @@ class Rules:
         return None
 
 
-def _check_origin(item: Item, blocked_sellers: frozenset[int]) -> Rejection | None:
+def _check_origin(item: Item, query: Query, blocked_sellers: frozenset[int]) -> Rejection | None:
     if item.promoted:
         # Boosted listings resurface old stock. They are not new, whatever the feed says.
         return Rejection("promoted", "listing is a paid bump")
@@ -139,7 +209,27 @@ def _check_origin(item: Item, blocked_sellers: frozenset[int]) -> Rejection | No
         return Rejection(
             "blocked_seller", f"seller {item.seller_login or item.seller_id} is blocked"
         )
+    if query.skip_business_sellers and item.seller_business:
+        return Rejection(
+            "business_seller", f"seller {item.seller_login or item.seller_id} is a business"
+        )
     return None
+
+
+def _payable(item: Item, query: Query, rates: Mapping[str, Decimal]) -> tuple[Decimal, str] | None:
+    """What the listing costs with buyer protection in the search's own currency, and how
+    to write it; None without a price, or without a rate for the listing's currency."""
+    payable = item.total_price if item.total_price is not None else item.price
+    if payable is None:
+        return None
+    own = site_currency(query.tld)
+    currency = (item.currency or own).upper()
+    if currency == own:
+        return payable, f"{payable} {currency}"
+    converted = convert(payable, currency, own, rates)
+    if converted is None:
+        return None
+    return converted, f"{payable} {currency} (about {converted} {own})"
 
 
 def _check_price(item: Item, query: Query, rates: Mapping[str, Decimal]) -> Rejection | None:
@@ -152,21 +242,19 @@ def _check_price(item: Item, query: Query, rates: Mapping[str, Decimal]) -> Reje
     """
     if query.max_total_price is None and query.min_total_price is None:
         return None
-    payable = item.total_price if item.total_price is not None else item.price
-    if payable is None:
+    if item.total_price is None and item.price is None:
         return Rejection("no_price", "listing has no price to compare")
     own = site_currency(query.tld)
-    currency = (item.currency or own).upper()
-    shown = f"{payable} {currency}"
-    if currency != own:
-        converted = convert(payable, currency, own, rates)
-        if converted is None:
-            return Rejection(
-                "no_exchange_rate",
-                f"priced {shown}, and there is no {currency} to {own} exchange rate yet "
-                f"to compare with this search's limits in {own}",
-            )
-        payable, shown = converted, f"{shown} (about {converted} {own})"
+    found = _payable(item, query, rates)
+    if found is None:
+        currency = (item.currency or own).upper()
+        shown = f"{item.total_price if item.total_price is not None else item.price} {currency}"
+        return Rejection(
+            "no_exchange_rate",
+            f"priced {shown}, and there is no {currency} to {own} exchange rate yet "
+            f"to compare with this search's limits in {own}",
+        )
+    payable, shown = found
     if query.max_total_price is not None and payable > query.max_total_price:
         return Rejection(
             "over_budget",

@@ -17,7 +17,7 @@ from zoneinfo import ZoneInfo
 
 from vinted_bot.db.repo import Destination, FeedItem, Query, RejectionRecord
 from vinted_bot.deals import STEAL_PCT
-from vinted_bot.deliver import ntfy
+from vinted_bot.deliver import contents, ntfy
 from vinted_bot.deliver.dispatcher import awaiting_pairing
 from vinted_bot.engine.health import INVALID_SEARCH, SearchHealth
 
@@ -119,6 +119,7 @@ REJECTION_WORDS: dict[str, tuple[str, str]] = {
     "few_reviews": ("Seller has few reviews", "user-x"),
     "low_rating": ("Seller rating too low", "star"),
     "unrated_seller": ("Brand-new seller", "user-x"),
+    "business_seller": ("Business seller", "store"),
     "seller_unknown": ("Couldn't check the seller yet", "hourglass"),
     "not_a_deal": ("Not cheap enough to be a deal", "trending-down"),
     "quiet_hours": ("Quiet hours", "clock"),
@@ -444,6 +445,8 @@ def _seller_words(query: Query) -> list[str]:
         words.append(f"seller with {query.seller_min_reviews}+ reviews")
     if query.skip_unrated_sellers:
         words.append("no brand-new sellers")
+    if query.skip_business_sellers:
+        words.append("no business sellers")
     if query.countries:
         words.append("seller in " + ", ".join(query.countries))
     return words
@@ -639,13 +642,42 @@ def destination_view(
             "legacy_pct": "" if "tiers" in config else config.get("min_deal_pct") or "",
             "watch_alerts": config.get("watch_alerts", True) is not False,
             "thread_id": str(config.get("thread_id") or config.get("message_thread_id") or ""),
+            # Only a group can have topics; private chats and unpaired places cannot.
+            "has_topics": str(config.get("chat_id") or "").startswith("-"),
             "username": str(config.get("username") or ""),
             "avatar_url": str(config.get("avatar_url") or ""),
             "server": ntfy_server(config),
             "token_set": bool(config.get("token")),
             "headers": sorted(headers) if isinstance(headers, dict) else [],
         },
+        "parts": _parts(destination),
     }
+
+
+_PART_GROUPS = {
+    "listing": "In the alert",
+    "details": "Read from Vinted for each alert",
+    "buttons": "Buttons",
+}
+
+
+def _parts(destination: Destination) -> list[dict[str, Any]]:
+    """What this place's alerts can show, by group, each ticked if it shows it now."""
+    shown = contents.shown(destination.config)
+    parts = contents.parts_for(destination.kind)
+    return [
+        {
+            "title": title,
+            "key": group,
+            "parts": [
+                {"key": p.key, "label": p.label, "help": p.help, "on": p.key in shown}
+                for p in parts
+                if p.group == group
+            ],
+        }
+        for group, title in _PART_GROUPS.items()
+        if any(p.group == group for p in parts)
+    ]
 
 
 def ntfy_server(config: dict[str, Any]) -> str:

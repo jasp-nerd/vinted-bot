@@ -21,6 +21,7 @@ from zoneinfo import ZoneInfo
 from vinted_bot import __version__, managed
 from vinted_bot.config import Settings, in_container
 from vinted_bot.db.repo import Query, Repo
+from vinted_bot.deliver import contents
 from vinted_bot.engine import self_update, updates
 
 # The search filters Vinted's own links use, by name (never their values). Anything else in
@@ -146,6 +147,9 @@ async def environment(
 
 _FILTERS: dict[str, Callable[[Query], bool]] = {
     "banned_keywords": lambda q: bool(q.banned_keywords),
+    "banned_keywords_with_price": lambda q: any(
+        "<" in word or ">" in word for word in q.banned_keywords
+    ),
     "include_terms": lambda q: bool(q.include_terms),
     "regex": lambda q: q.regex is not None,
     "min_total_price": lambda q: q.min_total_price is not None,
@@ -155,6 +159,7 @@ _FILTERS: dict[str, Callable[[Query], bool]] = {
     "seller_min_rating": lambda q: q.seller_min_rating is not None,
     "seller_min_reviews": lambda q: q.seller_min_reviews is not None,
     "skip_unrated_sellers": lambda q: q.skip_unrated_sellers,
+    "skip_business_sellers": lambda q: q.skip_business_sellers,
     "deal_only": lambda q: q.deal_only_pct is not None,
     "max_age": lambda q: q.max_age_min is not None,
     "quiet_hours": lambda q: q.quiet_start is not None,
@@ -200,6 +205,19 @@ async def snapshot(repo: Repo, *, timezone: str) -> dict[str, Any]:
             for d in destinations
             if d.active and d.kind == "telegram" and d.config.get("style") == "gallery"
         ),
+        # What places changed about what their alerts show, as "description:on" or
+        # "typical:off": the part's name from the code, counted.
+        "alert_parts": dict(
+            Counter(
+                f"{part}:{'on' if on else 'off'}"
+                for d in destinations
+                if d.active and isinstance(d.config.get("show"), dict)
+                for part, on in d.config["show"].items()
+                if part in contents.KEYS
+            )
+        ),
+        "search_threads": sum([len(await repo.route_threads(q.id)) for q in queries]),
+        "words_left_out_everywhere": len(await repo.excluded_everywhere()),
         "status_alerts": sum(1 for d in destinations if d.notify_status),
         "watches": dict(Counter(w.kind for w in watches if w.active)),
         "blocked_sellers": totals.blocked_sellers,

@@ -17,11 +17,14 @@ id kept in its own database. There is no account, and nothing ties the id to you
 - **How it is set up, as counts:** how many searches there are and how often they are
   checked, which Vinted sites they use, which kinds of filter they use (a price limit, a
   brand, a seller rating: the filter's name, not its value), how many destinations,
-  watches and blocked sellers there are of each kind, and how many Telegram places show
-  all photos.
+  watches and blocked sellers there are of each kind, how many Telegram places show
+  all photos, which parts of an alert places switched on or off (by the part's name, such
+  as "description"), how many searches post to their own thread, and how many words are
+  left out of every search (the number, not the words).
 - **How it went that day, as totals:** checks that worked or failed and why (a block, a
   rate limit, a network error), listings seen, new and alerted, alerts sent, retried and
-  failed per channel, how often a listing's page was read for its photos, how many AI
+  failed per channel, how often a listing's page or a seller's profile was read for an
+  alert (for its photos, description, shipping or the seller's country), how many AI
   verdicts said match, maybe or skip and how many could not be had, how many alerts were
   edited to add one, how long Vinted took to answer, how long an alert took to arrive,
   and how many warnings of each kind the log had.

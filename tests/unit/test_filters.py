@@ -47,6 +47,78 @@ def reason(listing: Item, query: Query, **kwargs: object) -> str | None:
 # --- Words -------------------------------------------------------------------------
 
 
+@pytest.mark.parametrize(
+    ("price", "expected"),
+    [("18.50", "banned_keyword"), ("15.00", None), ("9.99", None)],
+)
+def test_a_word_can_be_left_out_only_above_a_price(price: str, expected: str | None) -> None:
+    """Noctyros's wish: no Pokémon over 15, but still the cheap ones."""
+    query = search(banned_keywords=["pokemon > 15"])
+
+    listing = item(title="Carte Pokémon Dracaufeu", total_price=Decimal(price))
+
+    assert reason(listing, query) == expected
+
+
+def test_a_word_can_be_left_out_only_below_a_price() -> None:
+    query = search(banned_keywords=["lot < 5"])
+
+    assert reason(item(title="Lot de cartes", total_price=Decimal("3")), query) == "banned_keyword"
+    assert reason(item(title="Lot de cartes", total_price=Decimal("8")), query) is None
+
+
+def test_a_price_rule_says_what_the_listing_cost() -> None:
+    rejection = filters.Rules(search(banned_keywords=["pokemon > 15"])).check(
+        item(title="Pokemon booster", total_price=Decimal("18.50"))
+    )
+
+    assert rejection is not None
+    assert "18.50 EUR, over 15 EUR" in rejection.detail
+
+
+def test_a_price_rule_on_a_listing_without_a_price_lets_it_through() -> None:
+    query = search(banned_keywords=["pokemon > 15"])
+
+    assert reason(item(title="Pokemon", total_price=None, price=None), query) is None
+
+
+def test_words_left_out_of_every_search_apply_to_this_one() -> None:
+    query = search()
+
+    rejection = filters.Rules(query).check(
+        item(title="Nike replica"), excluded_everywhere=["replica"]
+    )
+
+    assert rejection is not None
+    assert rejection.reason == "banned_keyword"
+    assert "every search" in rejection.detail
+
+
+def test_a_price_rule_left_out_everywhere_uses_this_searchs_currency() -> None:
+    """The total is converted before it is compared, like the price limits."""
+    query = search(tld="pl")
+    listing = item(title="Pokemon", total_price=Decimal("20"), currency="EUR")
+
+    rates = {"PLN": Decimal("4.25")}
+    assert reason(listing, query, excluded_everywhere=["pokemon > 50"], rates=rates) == (
+        "banned_keyword"
+    )
+    assert reason(listing, query, excluded_everywhere=["pokemon > 100"], rates=rates) is None
+
+
+@pytest.mark.parametrize(
+    ("business", "expected"), [(True, "business_seller"), (False, None), (None, None)]
+)
+def test_business_sellers_can_be_skipped(business: bool | None, expected: str | None) -> None:
+    query = search(skip_business_sellers=True)
+
+    assert reason(item(seller_business=business), query) == expected
+
+
+def test_business_sellers_pass_unless_asked() -> None:
+    assert reason(item(seller_business=True), search()) is None
+
+
 def test_every_included_term_must_appear() -> None:
     query = search(include_terms=["nike", "max"])
 

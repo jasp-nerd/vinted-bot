@@ -493,7 +493,7 @@ async def _status_text(repo: Repo) -> str:
             if search.last_success_at
             else "never"
         )
-        line = f"• {html.escape(search.name)} — {search.state}, last checked {last}"
+        line = f"• {html.escape(search.name)} · {search.state}, last checked {last}"
         if search.state == "failing" and search.last_error:
             line += f"\n  {html.escape(search.last_error[:120])}"
         lines.append(line)

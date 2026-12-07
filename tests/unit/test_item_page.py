@@ -52,6 +52,30 @@ def test_the_page_restores_what_search_results_lost() -> None:
     )
 
 
+def test_the_page_says_what_shipping_costs() -> None:
+    snapshot = parse_item_page(available_page(), "fr", AVAILABLE_ID)
+
+    assert (snapshot.shipping_price, snapshot.shipping_currency) == (Decimal("6.45"), "EUR")
+
+
+def test_free_shipping_reads_as_nothing_to_pay() -> None:
+    chunk = (
+        '{"value":{"id":"7","can_buy":true,"title":"Jeans"}}'
+        '"shipping":{"type":"shipping","finalPrice":{"amount":"4.50","currencyCode":"EUR"},'
+        '"isFree":true}'
+    )
+
+    snapshot = parse_item_page(flight_page(chunk), "fr", 7)
+
+    assert snapshot.shipping_price == Decimal(0)
+
+
+def test_a_page_without_a_shipping_price_says_nothing_about_it() -> None:
+    snapshot = parse_item_page(flight_page('{"value":{"id":"7","can_buy":true}}'), "fr", 7)
+
+    assert snapshot.shipping_price is None
+
+
 def test_every_photo_is_read_cover_first() -> None:
     snapshot = parse_item_page(available_page(), "fr", AVAILABLE_ID)
 

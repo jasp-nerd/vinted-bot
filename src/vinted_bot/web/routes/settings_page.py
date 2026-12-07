@@ -79,6 +79,7 @@ async def settings_page(request: Request) -> Response:
     if prefs.timezone not in zones:
         zones.insert(0, prefs.timezone)
     blocked = await repo.list_blocked_sellers()
+    excluded = await repo.excluded_everywhere()
     last_update = await self_update.last_outcome(repo)
     access = await security.access(context.settings, repo)
     return await core.render(
@@ -113,6 +114,8 @@ async def settings_page(request: Request) -> Response:
                 }
                 for b in blocked
             ],
+            "excluded": ",".join(excluded),
+            "excluded_count": len(excluded),
             "db_path": str(context.settings.db_path.resolve().parent),
             "retention": context.settings.item_retention_days,
             "access": access,
@@ -264,6 +267,22 @@ async def stop_app(request: Request) -> Response:
     return await core.render(
         request, "stopped.html", {"how_to_start": control.how_to_start(settings)}
     )
+
+
+@router.post("/settings/excluded")
+async def save_excluded(request: Request) -> Response:
+    """The words left out of every search, saved as a whole list."""
+    form = await request.form()
+    try:
+        words = await core.ctx(request).repo.set_excluded_everywhere(
+            [word for word in str(form.get("words") or "").split(",") if word.strip()]
+        )
+    except InvalidInputError as exc:
+        return core.redirect("/settings#excluded", exc.message)
+    if not words:
+        return core.redirect("/settings#excluded", "Saved. No words are left out everywhere.")
+    count = f"{len(words)} word" if len(words) == 1 else f"{len(words)} words"
+    return core.redirect("/settings#excluded", f"Saved. {count} left out of every search.")
 
 
 @router.post("/settings/blocked/{seller_id}/unblock")

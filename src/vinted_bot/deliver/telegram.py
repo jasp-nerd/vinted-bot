@@ -43,7 +43,9 @@ from typing import Any, Literal
 import httpx
 
 from vinted_bot.db.repo import PendingNotification
+from vinted_bot.deliver import contents
 from vinted_bot.deliver.base import SenderConfigError, SendResult, require
+from vinted_bot.deliver.enrich import Enrich, Wants, fill, wants_for
 from vinted_bot.deliver.labels import MINUS
 from vinted_bot.deliver.ratelimit import TokenBucket
 from vinted_bot.deliver.render import BOT_NAME, ListingView, view
@@ -99,9 +101,6 @@ ApiCall = tuple[str, dict[str, Any]]
 
 # Told the old and the new chat id when a group turns out to have become a supergroup.
 ChatMoved = Callable[[str, str], Awaitable[None]]
-# Every photo of a listing, read from its page: Vinted's search shows only the first.
-# Empty when the page could not be read; the alert then goes with the photo it has.
-AllPhotos = Callable[[PendingNotification], Awaitable[tuple[str, ...]]]
 
 # Action buttons carry "a:<verb>:<id>:<site>[:<login>]" as their callback data, which
 # Telegram caps at 64 bytes. The site picks the language of the "done" label.
@@ -204,6 +203,13 @@ def _seller_line(listing: ListingView) -> str | None:
     return " · ".join(parts) or None
 
 
+def _found_line(listing: ListingView) -> str | None:
+    """Which site, and when it was found, unless the place hides that."""
+    if not listing.shows("found"):
+        return None
+    return f"{listing.flag} {_e(listing.site)} · {_e(listing.time_label)} {_time(listing)}".strip()
+
+
 def caption(listing: ListingView, *, limit: int = MAX_CAPTION_CHARS) -> str:
     """The HTML under a listing photo, kept inside Telegram's caption limit."""
     lines = [
@@ -212,18 +218,26 @@ def caption(listing: ListingView, *, limit: int = MAX_CAPTION_CHARS) -> str:
         f"<b>{_e(listing.ai_line)}</b>" if listing.ai_line else None,
         _e(listing.ai_warning) if listing.ai_warning else None,
         _seller_line(listing),
-        f"{listing.flag} {_e(listing.site)} · {_e(listing.time_label)} {_time(listing)}".strip(),
+        _found_line(listing),
     ]
     detail = (
         f"<blockquote expandable>{_e(listing.price_note)}</blockquote>"
         if listing.price_note
         else None
     )
-    footer = f"<i>{_e(listing.search_name)}</i>"
+    description = (
+        f"<blockquote expandable>{_e(listing.description)}</blockquote>"
+        if listing.description
+        else None
+    )
+    footer = f"<i>{_e(listing.search_name)}</i>" if listing.shows("search") else None
 
-    text = "\n".join(line for line in [*lines, detail, footer] if line)
+    text = "\n".join(line for line in [*lines, description, detail, footer] if line)
     if visible_length(text) > limit:
-        # The small print goes first; everything else is already length-capped upstream.
+        # The small print goes first, then the description; everything else is already
+        # length-capped upstream.
+        text = "\n".join(line for line in [*lines, description, footer] if line)
+    if visible_length(text) > limit:
         text = "\n".join(line for line in [*lines, footer] if line)
     return text
 
@@ -245,17 +259,18 @@ def keyboard(listing: ListingView, *, actions: bool = True) -> dict[str, Any]:
         second.append(
             {"text": labels.dashboard, "url": listing.search_url or listing.dashboard_url}
         )
-    second.append({"text": labels.price_check, "url": listing.price_check_url})
+    if listing.shows("price_check"):
+        second.append({"text": labels.price_check, "url": listing.price_check_url})
     rows = [first, second]
     if listing.photo_search_url:
         photo = {"text": labels.photo_search, "url": listing.photo_search_url}
-        if listing.dashboard_url:
+        if len(second) > 1:
             rows.append([photo])
         else:
             second.append(photo)
-    if actions and listing.available:
+    if actions and listing.available and listing.shows("actions"):
         rows.append(_actions(listing))
-    return {"inline_keyboard": rows}
+    return {"inline_keyboard": [row for row in rows if row]}
 
 
 def _actions(listing: ListingView) -> list[dict[str, Any]]:
@@ -362,14 +377,25 @@ def gallery_call(listing: ListingView, options: TelegramOptions) -> ApiCall:
 
     headline = f"<p><b>{_e(listing.headline)}</b></p>" if listing.kind != "listing" else ""
     ai = "".join(f"<p>{_e(line)}</p>" for line in (listing.ai_line, listing.ai_warning) if line)
+    description = (
+        f"<blockquote>{_e(listing.description)}</blockquote>" if listing.description else ""
+    )
+    footer = " · ".join(
+        part
+        for part in (
+            _e(listing.search_name) if listing.shows("search") else None,
+            _found_line(listing),
+        )
+        if part
+    )
     body = (
         f"{media}{headline}"
         f'<h3><a href="{_attr(listing.url)}">{_e(listing.title)}</a></h3>'
         f"{price}"
         f"{ai}"
         f"{f'<table>{table}</table>' if table else ''}"
-        f"<footer>{_e(listing.search_name)} · {listing.flag} {_e(listing.site)} · "
-        f"{_e(listing.time_label)} {_time(listing)}</footer>"
+        f"{description}"
+        f"{f'<footer>{footer}</footer>' if footer else ''}"
     )
     return "sendRichMessage", _base(options, silent=listing.silent) | {
         # Without this, a "#tag" in a title turns into a hashtag link.
@@ -455,13 +481,15 @@ class TelegramSender:
         bucket: TokenBucket | None = None,
         bot_bucket: TokenBucket | None = None,
         on_chat_moved: ChatMoved | None = None,
-        all_photos: AllPhotos | None = None,
+        enrich: Enrich | None = None,
     ) -> None:
         """`bucket` paces this chat (shared by every place in the same chat, its forum
         topics included); `bot_bucket` paces the whole bot, charged once per request."""
         self._options = TelegramOptions.from_config(config)
+        self._shown = contents.shown(config)
+        self._config = config
         self._on_chat_moved = on_chat_moved
-        self._all_photos = all_photos
+        self._enrich = enrich
         self._token = bot_token
         self._dashboard_url = dashboard_url
         self._rich = True
@@ -479,8 +507,12 @@ class TelegramSender:
             return SendResult.ok([])
 
         threshold = DIGEST_AFTER_GROUP if self._options.is_group else DIGEST_AFTER_PRIVATE
+        # The dispatcher hands over one topic's alerts at a time (Repo.claim_batch).
+        topic = batch[0].thread_id
         individually = batch[:threshold]
-        overflow = [view(n, dashboard_url=self._dashboard_url) for n in batch[threshold:]]
+        overflow = [
+            view(n, dashboard_url=self._dashboard_url, shown=self._shown) for n in batch[threshold:]
+        ]
         delivered: list[int] = []
         refs: dict[int, str] = {}
 
@@ -488,9 +520,11 @@ class TelegramSender:
             # Each listing's page is read just before it is sent, so the first alert does
             # not wait for the others'. A digest shows one photo, so it reads none.
             listing = view(
-                await self._with_all_photos(notification), dashboard_url=self._dashboard_url
+                await fill(self._enrich, self._wants(), notification),
+                dashboard_url=self._dashboard_url,
+                shown=self._shown,
             )
-            result = await self._send_listing(listing)
+            result = await self._send_listing(listing, topic)
             if not result.delivered:
                 # Whatever was not attempted goes back in the queue; the listing that
                 # failed goes back only if the failure was the retryable kind.
@@ -508,7 +542,7 @@ class TelegramSender:
             refs.update(result.refs)
 
         if overflow:
-            method, params = digest_call(overflow, self._options)
+            method, params = digest_call(overflow, self._in_topic(topic))
             result = await self._post(method, params, [listing.outbox_id for listing in overflow])
             if not result.delivered:
                 return SendResult(
@@ -528,7 +562,7 @@ class TelegramSender:
 
     async def edit(self, notification: PendingNotification) -> SendResult:
         """Redraw a sent alert with what is known now: the AI's verdict."""
-        listing = view(notification, dashboard_url=self._dashboard_url)
+        listing = view(notification, dashboard_url=self._dashboard_url, shown=self._shown)
         ids = [listing.outbox_id]
         call = edit_call(listing, self._options, notification.reply_ref or "")
         if call is None:
@@ -540,35 +574,39 @@ class TelegramSender:
         _say_if_rejected(result, call[0], description)
         return result
 
-    async def _with_all_photos(self, notification: PendingNotification) -> PendingNotification:
-        """The listing with every photo, for a place set to All photos that can show them."""
-        item = notification.item
-        wanted = self._options.style == "gallery" and self._rich
-        if not wanted or self._all_photos is None or len(item.photo_urls) > 1:
-            return notification
-        photos = await self._all_photos(notification)
-        if len(photos) <= 1:
-            return notification
-        return dataclasses.replace(
-            notification, item=item.model_copy(update={"photo_urls": photos})
+    def _wants(self) -> Wants:
+        """What to read for an alert: every photo for a place set to All photos that can
+        show them, and whatever else the place shows."""
+        return wants_for(
+            self._config,
+            photos=self._options.style == "gallery" and self._rich and self._shows_photo,
         )
 
-    async def _send_listing(self, listing: ListingView) -> SendResult:
+    @property
+    def _shows_photo(self) -> bool:
+        return "photo" in self._shown
+
+    def _in_topic(self, topic: str | None) -> TelegramOptions:
+        """This place's options, in the search's own topic if it picked one."""
+        return dataclasses.replace(self._options, thread_id=topic) if topic else self._options
+
+    async def _send_listing(self, listing: ListingView, topic: str | None = None) -> SendResult:
         """Send one listing, stepping down a style when Telegram cannot do the richer one."""
         ids = [listing.outbox_id]
-        method, params = listing_call(listing, self._options, rich=self._rich)
+        options = self._in_topic(topic)
+        method, params = listing_call(listing, options, rich=self._rich)
         result, description = await self._call(method, params, ids)
 
         if method == "sendRichMessage" and _rejected(result):
             # Not a retry: the request was refused, so we ask for something different.
             self._rich = False
             log.warning("telegram.rich_message_rejected", description=description)
-            method, params = photo_call(listing, self._options)
+            method, params = photo_call(listing, options)
             result, description = await self._call(method, params, ids)
 
         if method == "sendPhoto" and _rejected(result) and _is_photo_problem(description):
             log.warning("telegram.photo_unusable", description=description)
-            method, params = compact_call(listing, self._options)
+            method, params = compact_call(listing, options)
             result, description = await self._call(method, params, ids)
         _say_if_rejected(result, method, description)
         return result

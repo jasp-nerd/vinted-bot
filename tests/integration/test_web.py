@@ -579,6 +579,55 @@ async def test_the_editor_shows_where_a_search_sends(client: TestClient, repo: R
     assert f'name="dest" value="{phone}" checked' in page
 
 
+async def test_a_search_can_post_to_its_own_discord_thread(client: TestClient, repo: Repo) -> None:
+    query_id = await _search(repo)
+    webhook = await repo.add_destination(
+        kind="discord", name="Phones", config={"url": "https://discord.com/api/webhooks/1/x"}
+    )
+
+    client.post(
+        f"/searches/{query_id}",
+        data=_form(
+            dest=[str(webhook)], **{f"thread_{webhook}": "https://discord.com/channels/1/222"}
+        ),
+    )
+    page = client.get(f"/searches/{query_id}/edit").text
+
+    assert await repo.route_threads(query_id) == {webhook: "222"}
+    assert f'name="thread_{webhook}" type="text" value="222"' in page
+
+
+async def test_a_thread_that_does_not_read_is_shown_next_to_its_place(
+    client: TestClient, repo: Repo
+) -> None:
+    query_id = await _search(repo)
+    webhook = await repo.add_destination(
+        kind="discord", name="Phones", config={"url": "https://discord.com/api/webhooks/1/x"}
+    )
+
+    response = client.post(
+        f"/searches/{query_id}",
+        data=_form(dest=[str(webhook)], **{f"thread_{webhook}": "the apple one"}),
+    )
+
+    assert f'id="err-thread_{webhook}"' in response.text
+    assert await repo.explicit_routes(query_id) == []
+
+
+async def test_words_left_out_of_every_search_are_saved_in_settings(
+    client: TestClient, repo: Repo
+) -> None:
+    client.post("/settings/excluded", data={"words": "replica,pokemon > 12.5"})
+
+    assert await repo.excluded_everywhere() == ["replica", "pokemon > 12.5"]
+    assert "pokemon &gt; 12.5" in client.get("/settings").text
+
+    response = client.post("/settings/excluded", data={"words": "pokemon > cheap"})
+
+    assert response.status_code == 200
+    assert await repo.excluded_everywhere() == ["replica", "pokemon > 12.5"]
+
+
 async def test_bulk_pause_pauses_the_chosen_searches(client: TestClient, repo: Repo) -> None:
     first, second = await _search(repo, "A"), await _search(repo, "B")
 

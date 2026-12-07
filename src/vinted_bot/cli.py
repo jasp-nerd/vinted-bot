@@ -72,6 +72,21 @@ def _install(settings: Settings) -> self_update.Install:
     return install
 
 
+def _add_seller_arguments(watch: argparse.ArgumentParser) -> None:
+    """The `watch` options about who the seller is."""
+    watch.add_argument("--min-rating", default="", help="Minimum seller rating, 0 to 5 stars.")
+    watch.add_argument("--min-reviews", default="", help="Minimum number of seller reviews.")
+    watch.add_argument(
+        "--skip-unrated", action="store_true", help="Skip sellers with no reviews yet."
+    )
+    watch.add_argument(
+        "--skip-business", action="store_true", help="Skip sellers Vinted marks as a business."
+    )
+    watch.add_argument(
+        "--countries", default="", help="Only sellers in these countries, e.g. FR,BE."
+    )
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="vinted-bot",
@@ -120,7 +135,11 @@ def build_parser() -> argparse.ArgumentParser:
         help="Skip anything above this, buyer protection included.",
     )
     watch.add_argument("--min-price", default="", help="Skip anything below this total.")
-    watch.add_argument("--exclude", default="", help="Comma-separated words to skip in titles.")
+    watch.add_argument(
+        "--exclude",
+        default="",
+        help="Comma-separated words to skip in titles. 'pokemon > 15' skips them only above 15.",
+    )
     watch.add_argument(
         "--include",
         default="",
@@ -129,14 +148,7 @@ def build_parser() -> argparse.ArgumentParser:
         "double quotes means that exact word.",
     )
     watch.add_argument("--regex", default="", help="A regular expression the title must match.")
-    watch.add_argument("--min-rating", default="", help="Minimum seller rating, 0 to 5 stars.")
-    watch.add_argument("--min-reviews", default="", help="Minimum number of seller reviews.")
-    watch.add_argument(
-        "--skip-unrated", action="store_true", help="Skip sellers with no reviews yet."
-    )
-    watch.add_argument(
-        "--countries", default="", help="Only sellers in these countries, e.g. FR,BE."
-    )
+    _add_seller_arguments(watch)
     watch.add_argument(
         "--deal", default="", help="Only alert at least this many percent under typical."
     )
@@ -347,12 +359,13 @@ def _watch_filters(args: argparse.Namespace, tld: str) -> dict[str, Any]:
     return {
         "max_total_price": validation.parse_price(args.max_price, field="max_price"),
         "min_total_price": validation.parse_price(args.min_price, field="min_price"),
-        "banned_keywords": validation.parse_words(args.exclude, field="exclude"),
+        "banned_keywords": validation.parse_excluded_words(args.exclude, field="exclude"),
         "include_terms": validation.parse_words(args.include, field="include"),
         "regex": validation.parse_regex(args.regex),
         "seller_min_rating": validation.parse_rating(args.min_rating),
         "seller_min_reviews": validation.parse_count(args.min_reviews, field="min_reviews"),
         "skip_unrated_sellers": args.skip_unrated,
+        "skip_business_sellers": args.skip_business,
         "countries": validation.parse_countries(args.countries) or None,
         "deal_only_pct": validation.parse_percent(args.deal, field="deal"),
         "max_age_min": validation.parse_minutes(args.max_age, field="max_age"),
@@ -429,7 +442,7 @@ async def _cmd_watch(settings: Settings, args: argparse.Namespace) -> int:
     print(f"Watching “{name}” (id {query_id}).")
     print(f"Checking {sites} every {interval}s.")
     if not everywhere:
-        print("\nNo destinations yet — add one with: vinted-bot destination discord <url>")
+        print("\nNo destinations yet. Add one with: vinted-bot destination discord <url>")
         print("New destinations receive this search's alerts automatically.")
     return 0
 
@@ -461,7 +474,7 @@ async def _cmd_searches(settings: Settings) -> int:
         flags = " (paused)" if query.paused else ""
         limit = f", max {query.max_total_price}" if query.max_total_price else ""
         sites = ", ".join(f"vinted.{site}" for site in query.sites)
-        print(f"{query.id}: {query.name}{flags} — {sites}, every {query.poll_interval_s}s{limit}")
+        print(f"{query.id}: {query.name}{flags} · {sites}, every {query.poll_interval_s}s{limit}")
         print(f"    {query.url}")
         if query.include_terms:
             print(f"    must include: {', '.join(query.include_terms)}")
@@ -618,7 +631,7 @@ async def _cmd_status(settings: Settings) -> int:
     now = int(time.time())
     for search in snapshot.searches:
         last = f"{now - search.last_success_at}s ago" if search.last_success_at else "never"
-        print(f"\n{search.name} [{search.state}] — vinted.{search.tld}")
+        print(f"\n{search.name} [{search.state}] · vinted.{search.tld}")
         print(f"  last successful check: {last}")
         if search.newest_listing_at:
             print(f"  newest listing seen:   {now - search.newest_listing_at}s ago")

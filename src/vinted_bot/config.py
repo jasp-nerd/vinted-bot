@@ -265,7 +265,7 @@ class Settings(BaseSettings):
     web_public_url: str | None = Field(
         default=None,
         description="The address the dashboard is reachable at from wherever you read your "
-        "alerts — set it when the dashboard sits behind a reverse proxy or a tunnel. It "
+        "alerts. Set it when the dashboard sits behind a reverse proxy or a tunnel. It "
         "becomes the Dashboard link in Discord messages. Unset, that link points at "
         "http://<web_host>:<web_port>.",
     )

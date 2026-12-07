@@ -259,6 +259,10 @@ body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-a
 .choice:has(input:checked) .choice__tick { background: var(--c-primary); box-shadow: none; }
 .choice:has(input:checked) .choice__tick .i { opacity: 1; }
 .choice--compact { min-height: 52px; padding: 10px 14px; gap: 12px; }
+/* A search's own thread in a place, asked only once the place is ticked. */
+.route { display: grid; gap: 8px; }
+.route__thread { display: none; margin: 0 0 6px 14px; }
+.route:has(> .choice input:checked) .route__thread, .route__thread[data-open] { display: grid; }
 .choice--card { grid-template-columns: minmax(0, 1fr) auto; align-items: start; padding: 16px; min-height: 0; }
 .choice-more { display: none; grid-column: 1 / -1; padding-top: 6px; }
 .choice:has(input:checked) .choice-more { display: block; }

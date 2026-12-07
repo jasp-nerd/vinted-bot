@@ -83,6 +83,7 @@
           <input id="nope" type="text" placeholder="Add a word, like damaged" autocomplete="off">
         </div>
         {{ ui.field_error(E, "banned_keywords") }}
+        <p class="help">Add a price to skip a word only above or below it: <b>pokemon &gt; 15</b> skips Pokémon listings over 15 and keeps the cheaper ones. Prices include buyer protection.{% if excluded_count %} {{ excluded_count }} {{ "word is" if excluded_count == 1 else "words are" }} also left out of every search, <a href="{{ url('settings') }}#excluded">in Settings</a>.{% else %} To leave words out of every search, use <a href="{{ url('settings') }}#excluded">Settings</a>.{% endif %}</p>
       </div>
       <details class="adv"{% if E.regex or f.regex %} open{% endif %}>
         <summary>{{ ui.icon("chevron-right") }}Advanced</summary>
@@ -150,12 +151,24 @@
     {% call sec("where", "bell", "Where alerts go", "Tick where this search sends. Tick none and it sends to every place you've added.") %}
       <div class="choices">
         {% for dd in dests %}
+        {% set threadable = dd.kind == "discord" or (dd.kind == "telegram" and dd.opts.has_topics) %}
+        {% set tkey = "thread_" ~ dd.id %}
+        <div class="route">
         <label class="choice choice--compact">
           <input type="checkbox" name="dest" value="{{ dd.id }}"{% if dd.id|string in f.dest %} checked{% endif %}>
           <span class="choice__icon dest__logo dest__logo--{{ dd.kind }}" style="width:36px;height:36px">{{ ui.dest_icon(dd.kind) }}</span>
           <span class="choice__text"><span class="choice__title">{{ dd.name }}</span><span class="choice__desc">{{ dd.label }}{% if dd.status == "failing" %} · not working right now, <a href="{{ url('alerts') }}">fix on Alerts</a>{% endif %}</span></span>
           <span class="choice__tick" style="border-radius:7px">{{ ui.icon("check") }}</span>
         </label>
+        {% if threadable %}
+        <div class="field route__thread"{% if E[tkey] %} data-open{% endif %}>
+          <label class="label" for="{{ tkey }}">{{ "Thread" if dd.kind == "discord" else "Topic" }} for this search <small>optional</small></label>
+          <input class="input" id="{{ tkey }}" name="{{ tkey }}" type="text" value="{{ f.get(tkey, '') }}" placeholder="{{ 'Paste a link to the thread, or its number' if dd.kind == 'discord' else 'Paste a link to the topic, or its number' }}"{{ ui.invalid(E, tkey) }}>
+          {{ ui.field_error(E, tkey) }}
+          <p class="help">{% if dd.opts.thread_id %}Empty posts to this place's own {{ "thread" if dd.kind == "discord" else "topic" }}.{% else %}Empty posts to the main {{ "channel" if dd.kind == "discord" else "chat" }}.{% endif %} {% if dd.kind == "discord" %}In Discord, right-click the thread and pick Copy Link.{% else %}In Telegram, open the topic's menu and pick Copy Link.{% endif %}</p>
+        </div>
+        {% endif %}
+        </div>
         {% else %}
         <p class="t-sm">No places yet, so finds only show on your Finds page. <a href="{{ url('alerts') }}">Add Telegram or Discord</a>.</p>
         {% endfor %}
@@ -196,6 +209,7 @@
     {% if f.seller_min_rating %}{% set _ = seller_parts.append(f.seller_min_rating ~ " stars or more") %}{% endif %}
     {% if f.seller_min_reviews %}{% set _ = seller_parts.append(f.seller_min_reviews ~ " reviews or more") %}{% endif %}
     {% if f.skip_unrated_sellers %}{% set _ = seller_parts.append("no brand-new sellers") %}{% endif %}
+    {% if f.skip_business_sellers %}{% set _ = seller_parts.append("no business sellers") %}{% endif %}
     {% if f.countries %}{% set _ = seller_parts.append("in " ~ f.countries|join(", ")) %}{% endif %}
     {% call fold("seller", "user", "The seller", seller_parts|join(" · ") or "Any seller", open=E.seller_min_rating or E.seller_min_reviews or E.countries) %}
       <p class="t-sm">Vinted's search doesn't say much about sellers, so these need a quick look at each new seller's page. Alerts can arrive a few seconds later.</p>
@@ -217,6 +231,10 @@
       <div class="set" style="padding:0">
         <div class="set__text"><span class="t-h3">Skip brand-new sellers</span><span class="t-sm">Sellers with no reviews yet.</span></div>
         <label class="switch"><input type="checkbox" name="skip_unrated_sellers" value="1"{% if f.skip_unrated_sellers %} checked{% endif %} aria-label="Skip brand-new sellers"></label>
+      </div>
+      <div class="set" style="padding:0">
+        <div class="set__text"><span class="t-h3">Skip business sellers</span><span class="t-sm">Shops and other sellers Vinted marks as a business.</span></div>
+        <label class="switch"><input type="checkbox" name="skip_business_sellers" value="1"{% if f.skip_business_sellers %} checked{% endif %} aria-label="Skip business sellers"></label>
       </div>
       <fieldset class="field" style="border:0;padding:0;margin:0">
         <legend class="label" style="margin-bottom:6px">Seller lives in <small>none ticked means anywhere</small></legend>

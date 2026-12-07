@@ -84,8 +84,13 @@ def _discord_text(content: str) -> list[dict[str, str]]:
     lines = []
     for raw in content.splitlines():
         small = raw.startswith("-# ")
-        text = html.escape(_ESCAPED.sub(r"\1", raw.removeprefix("-# ")), quote=False)
+        quote = raw.startswith("> ")
+        text = html.escape(
+            _ESCAPED.sub(r"\1", raw.removeprefix("-# ").removeprefix("> ")), quote=False
+        )
         text = _BOLD.sub(r"<b>\1</b>", text)
+        if quote:
+            text = f"<i>{text}</i>"
         text = _MENTION.sub(lambda m: "@role" if m.group(1) else "@someone", text)
         text = _TIMESTAMP.sub("just now", text)
         lines.append({"html": text, "small": "1" if small else ""})
