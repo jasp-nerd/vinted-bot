@@ -19,9 +19,11 @@ import httpx
 
 from vinted_bot.db.repo import Destination
 from vinted_bot.deals import TIERS
+from vinted_bot.deliver import contents
 from vinted_bot.deliver.base import SenderConfigError
 from vinted_bot.deliver.dispatcher import build_sender
 from vinted_bot.deliver.ntfy import DEFAULT_SERVER as DEFAULT_NTFY_SERVER
+from vinted_bot.engine import validation
 from vinted_bot.engine.validation import InvalidInputError
 
 KINDS = ("ntfy", "telegram", "discord", "apprise", "webhook")
@@ -37,7 +39,6 @@ _DISCORD_CHANNEL = re.compile(r"discord(?:app)?\.com/channels/", re.IGNORECASE)
 _NTFY_TOPIC = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 _ROLE_MENTION = re.compile(r"^(?:<@&|@&|&)?(\d{5,25})>?$")
 _USER_MENTION = re.compile(r"^(?:<@!?|user:\s*)(\d{5,25})>?$", re.IGNORECASE)
-_DIGITS = re.compile(r"^\d{1,25}$")
 _HEADER_NAME = re.compile(r"^[A-Za-z0-9!#$%&'*+.^_`|~-]+$")
 _EMAIL = re.compile(r"^[^@\s]+@([^@\s]+\.[^@\s]+)$")
 _MAIL_SERVER = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9.-]{0,251}[A-Za-z0-9])?$")
@@ -222,6 +223,10 @@ def options(kind: str, form: Mapping[str, Any], config: dict[str, Any]) -> dict[
     # The 1.x threshold is replaced by the tiers just picked; the card showed it as those.
     updated.pop("min_deal_pct", None)
     updated["watch_alerts"] = bool(_field(form, "watch_alerts"))
+    if contents.parts_for(kind) and _field(form, "show_form"):
+        # Only what differs from the defaults is kept: see deliver/contents.py.
+        chosen = {str(value) for value in _tier_raw(form, "show")}
+        _set_or_drop(updated, "show", contents.changes(kind, chosen) or None)
     match kind:
         case "discord":
             _discord_options(form, updated)
@@ -242,13 +247,7 @@ def _set_or_drop(config: dict[str, Any], key: str, value: Any) -> None:
 
 
 def _thread_id(raw: str) -> str | None:
-    if not raw:
-        return None
-    if _DIGITS.match(raw) is None:
-        raise InvalidInputError(
-            "thread_id", "The thread or topic is a number. Leave it empty for the main channel."
-        )
-    return raw
+    return validation.parse_thread_id(raw)
 
 
 def _telegram_options(form: Mapping[str, Any], updated: dict[str, Any]) -> None:
@@ -330,8 +329,13 @@ def parse_headers(raw: str) -> dict[str, str]:
     return headers
 
 
+def _tier_raw(form: Any, key: str) -> list[Any]:
+    """Every value of a field that can be ticked more than once."""
+    return list(form.getlist(key) if hasattr(form, "getlist") else form.get(key) or [])
+
+
 def _tier_list(form: Any, key: str) -> list[str]:
-    raw = form.getlist(key) if hasattr(form, "getlist") else form.get(key) or []
+    raw = _tier_raw(form, key)
     return [tier for tier in TIERS if tier in {str(value) for value in raw}]
 
 

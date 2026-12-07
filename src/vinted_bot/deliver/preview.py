@@ -21,8 +21,8 @@ from typing import Any, ClassVar
 
 import httpx
 
-from vinted_bot.db.repo import Destination, PendingNotification
-from vinted_bot.deliver import apprise, discord, ntfy, telegram, webhook
+from vinted_bot.db.repo import Destination, ListingDetails, PendingNotification
+from vinted_bot.deliver import apprise, contents, discord, ntfy, telegram, webhook
 from vinted_bot.deliver.base import SenderConfigError
 from vinted_bot.deliver.dispatcher import awaiting_pairing, build_sender
 from vinted_bot.deliver.labels import labels_for
@@ -52,6 +52,13 @@ _SAMPLE_WORDS: dict[str, tuple[str, str, str]] = {
     "lt": ("bandomasis pranešimas", "Labai gera", "Bandomasis pranešimas"),
     "cs": ("testovací upozornění", "Velmi dobrý", "Testovací upozornění"),
 }
+
+# What a seller might write, for places that show the description. In English everywhere:
+# real descriptions are in whatever language the seller writes.
+_SAMPLE_DESCRIPTION = (
+    "Worn a handful of times, no marks or holes. Waist 39 cm flat, inside leg 81 cm. "
+    "Smoke-free home, sent within two days."
+)
 
 _CURRENCY_BY_TLD = {"co.uk": "GBP", "pl": "PLN", "cz": "CZK", "com": "USD"}
 
@@ -124,6 +131,13 @@ def sample_notification(
         margin=Decimal("18.60") if deal else None,
         kind=kind,
         previous_price=Decimal("32.00") if kind == "price_drop" else None,
+        # A seller in the site's own country, as most are.
+        seller_country={"co.uk": "GB", "com": "US"}.get(tld, tld.upper()),
+        details=ListingDetails(
+            description=_SAMPLE_DESCRIPTION,
+            shipping_price=Decimal("3.95"),
+            shipping_currency=_CURRENCY_BY_TLD.get(tld, "EUR"),
+        ),
     )
 
 
@@ -147,7 +161,8 @@ def preview_payload(
         sample_notification(kind, tld=tld, index=i, deal=True)
         for i in range(max(1, min(count, MAX_PREVIEW)))
     ]
-    listings = [view(n, dashboard_url=dashboard_url) for n in batch]
+    shown = contents.shown(config)
+    listings = [view(n, dashboard_url=dashboard_url, shown=shown) for n in batch]
     match destination_kind:
         case "discord":
             options = discord.DiscordOptions.from_config(config)

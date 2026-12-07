@@ -6,6 +6,37 @@ becomes the text of its GitHub release, so write it for the people running the a
 
 ## [Unreleased]
 
+## [2.6.0] - 2026-12-07
+
+### Added
+
+- **Choose what each place's alerts show.** On the Alerts page, open **What alerts show**
+  on a Telegram, Discord, ntfy or Apprise place and tick the parts you want: the photo,
+  the typical price and deal badge, the margin, size, condition, brand, seller, favourites,
+  where and when it was found, the search name, and each button. The sample next to it
+  follows your choice. Three parts are off by default because each costs a request to
+  Vinted per alert: the **description**, the **shipping cost** and the **seller's country**.
+  If Vinted is slow to answer, the alert goes out without them rather than late.
+- **One Discord webhook, a thread per search.** When a search sends to Discord, paste a
+  link to a thread (right-click it, Copy Link) or its number under the place, and that
+  search's alerts go to that thread. Telegram groups with topics work the same way. Threads
+  are kept when you duplicate a search.
+- **Price rules on words to skip.** `pokemon > 15` skips Pokémon listings over 15 and keeps
+  the cheaper ones; `< 5` works the other way. The price is the one you pay, buyer
+  protection included, in the search's currency.
+- **Words left out of every search,** in Settings. A word there, with or without a price
+  rule, applies to every search, so you don't have to add "replica" to each one.
+- **Skip business sellers,** a switch on a search next to the other seller filters, and
+  `--skip-business` on the command line.
+
+### Fixed
+
+- **Searches by ISBN find what Vinted finds again**
+  ([#55](https://github.com/jasp-nerd/vinted-bot/issues/55), thanks @Valendrew). To get
+  fresh results past Vinted's two-minute search cache, vinted-bot padded the search words
+  with spaces, which broke Vinted's ISBN lookup. It now nudges the lowest price by a
+  fraction of a cent instead, which leaves the words alone and changes no result.
+
 ## [2.5.1] - 2026-12-06
 
 ### Added
@@ -545,7 +576,8 @@ First version, never tagged as a release: polling with a stale-catalog watchdog,
 the total price including buyer protection, Discord, Telegram, ntfy, RSS and webhook
 delivery through a reliable outbox, and a web dashboard.
 
-[Unreleased]: https://github.com/jasp-nerd/vinted-bot/compare/v2.5.1...HEAD
+[Unreleased]: https://github.com/jasp-nerd/vinted-bot/compare/v2.6.0...HEAD
+[2.6.0]: https://github.com/jasp-nerd/vinted-bot/compare/v2.5.1...v2.6.0
 [2.5.1]: https://github.com/jasp-nerd/vinted-bot/compare/v2.5.0...v2.5.1
 [2.5.0]: https://github.com/jasp-nerd/vinted-bot/compare/v2.4.0...v2.5.0
 [2.4.0]: https://github.com/jasp-nerd/vinted-bot/compare/v2.3.0...v2.4.0

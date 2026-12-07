@@ -349,7 +349,12 @@ class Poller:
         else:
             announced = await self._judge(
                 selection.new,
-                too_old=self._too_old(selection.too_old, now=now, window_s=window_s),
+                too_old=self._too_old(
+                    selection.too_old,
+                    now=now,
+                    window_s=window_s,
+                    excluded_everywhere=await self._repo.excluded_everywhere(),
+                ),
                 now=now,
                 window_s=window_s,
             )
@@ -408,10 +413,14 @@ class Poller:
         except perhaps one, and a first page of ninety-six would be ninety-six requests.
         """
         blocked = frozenset(await self._repo.blocked_seller_ids())
+        everywhere = await self._repo.excluded_everywhere()
         keep = [
             item
             for item in unseen
-            if self._rules.check(item, blocked_sellers=blocked, rates=self._rates) is None
+            if self._rules.check(
+                item, blocked_sellers=blocked, rates=self._rates, excluded_everywhere=everywhere
+            )
+            is None
         ]
         pick = dedup.first_run_pick(keep, self._settings.first_run_mode) if announce else []
         if not keep:
@@ -429,13 +438,21 @@ class Poller:
         return len(pick) if destination_ids else 0
 
     def _too_old(
-        self, entries: list[tuple[Item, int]], *, now: int, window_s: int
+        self,
+        entries: list[tuple[Item, int]],
+        *,
+        now: int,
+        window_s: int,
+        excluded_everywhere: list[str],
     ) -> list[RejectedListing]:
         """Log listings that turned up after the freshness window, unless a rule skips them
         anyway: "Not sent" should show what the search would have wanted."""
         rejected = []
         for item, listed in entries:
-            if self._rules.check(item, rates=self._rates) is not None:
+            if (
+                self._rules.check(item, rates=self._rates, excluded_everywhere=excluded_everywhere)
+                is not None
+            ):
                 continue
             detail = (
                 f"already on Vinted {round((now - listed) / 60)} min ago; this search "
@@ -460,8 +477,11 @@ class Poller:
             return 0
         verdicts = _Verdicts(rejected=list(too_old))
         blocked = frozenset(await self._repo.blocked_seller_ids())
+        everywhere = await self._repo.excluded_everywhere()
         for item in candidates:
-            rejection = self._rules.check(item, blocked_sellers=blocked, rates=self._rates)
+            rejection = self._rules.check(
+                item, blocked_sellers=blocked, rates=self._rates, excluded_everywhere=everywhere
+            )
             if rejection is None:
                 rejection, final = await self._judge_seller(item, verdicts)
             else:

@@ -25,11 +25,11 @@ succeeded, and what went wrong if anything did. With Docker, put
 ```
 Running.
 
-nike air max [ok] — vinted.fr
+nike air max [ok] · vinted.fr
   last successful check: 34s ago
   newest listing seen:   112s ago
 
-carhartt jacket [failing] — vinted.co.uk
+carhartt jacket [failing] · vinted.co.uk
   last successful check: 1840s ago
   blocked 12 times, rate limited 0 times
   last error: vinted.co.uk refused the request with 403
@@ -106,14 +106,14 @@ resurfacing rather than new ones.
 ## "stale"
 
 The search has stopped seeing new listings while your other searches on the same site are
-still finding them. Vinted sometimes serves a catalog that has quietly stopped updating,
+still finding them. Vinted sometimes serves a catalog that has stopped updating without saying so,
 which looks like success from the outside.
 
 The app starts a fresh session on its own when it notices. If it stays stale for more than
 an hour, restart it: run the install command again if you used the installer, or
 `docker compose restart vinted-bot` with Docker.
 
-If it persists after that, the search may have genuinely dried up. Compare with the same URL
+If it persists after that, the search may have dried up. Compare with the same URL
 in a browser.
 
 ## "failing" with 403
@@ -136,7 +136,7 @@ with your logs. If it fails, your address is being challenged. Options, cheapest
    vinted.com, run the app at home or use a residential proxy.
 4. **Turn on TLS impersonation.** Set `VINTED_BOT_HTTP_IMPERSONATE=true`. This makes
    requests look like a real browser at the connection level rather than like Python. It
-   needs the `impersonate` extra installed, and it is not a magic fix — if your address is
+   needs the `impersonate` extra installed, and it is not a magic fix: if your address is
    blocked outright, it stays blocked.
 5. **Use a proxy.** `VINTED_BOT_PROXY_FILE` points at a text file with one proxy URL per
    line. Free proxy lists are already blocked; if you go this route, use residential proxies
@@ -145,7 +145,7 @@ with your logs. If it fails, your address is being challenged. Options, cheapest
 ## "failing" with 429
 
 You are checking too often for how Vinted feels about your address right now. The app already
-waits as long as Vinted asks it to. If it keeps happening, increase the interval — the
+waits as long as Vinted asks it to. If it keeps happening, increase the interval; the
 listings will still be there.
 
 ## "failing" with malformed
@@ -164,7 +164,7 @@ Check the destination:
 vinted-bot destinations
 ```
 
-A destination marked `disabled` was switched off because the other end said it was gone — a
+A destination marked `disabled` was switched off because the other end said it was gone: a
 deleted Discord webhook, a blocked Telegram bot, a wrong chat id. This is deliberate:
 repeatedly sending to a dead webhook is what gets your address rate-limited by Discord
 itself. Remove it and add the new one.
@@ -238,7 +238,7 @@ sign-in page on the internet.
 
 ## Telegram never connects
 
-The bot cannot message you first — that is a Telegram rule, not a limitation here. In the
+The bot cannot message you first. That is a Telegram rule, not a limitation here. In the
 dashboard, Alerts, Add a place, Telegram, tap **Connect my chat**, then pick where alerts go:
 
 - **A chat with your bot:** Open Telegram and press Start.

@@ -48,6 +48,18 @@
         <fieldset class="set set--stack" style="border:0;margin:0"><legend class="set__text"><span class="t-h3">Without sound</span><span class="t-sm">These arrive quietly, no buzz</span></legend>
           <div class="chips">{% for key, label, hint in tier_names %}<label class="chip chip--sm chip--check"><input type="checkbox" name="silent_tiers" value="{{ key }}"{% if key in dd.opts.silent_tiers %} checked{% endif %}>{{ ui.icon("check", "chip__tick") }}{{ label }}</label>{% endfor %}</div>
         </fieldset>
+        {% if dd.parts %}
+        {% set all_parts = dd.parts|map(attribute="parts")|sum(start=[]) %}
+        {% set on_count = all_parts|selectattr("on")|list|length %}
+        <details class="adv" data-parts><summary>{{ ui.icon("chevron-right") }}What alerts show <small class="t-sm" data-parts-count>{{ on_count }} of {{ all_parts|length }} parts</small></summary><div class="stack">
+          <input type="hidden" name="show_form" value="1">
+          {% for group in dd.parts %}
+          <fieldset class="set set--stack" style="border:0;margin:0;padding-top:0"><legend class="set__text"><span class="t-h3">{{ group.title }}</span>{% if group.key == "details" %}<span class="t-sm">Search results don't include these, so vinted-bot opens each listing on Vinted first. Its alerts arrive a moment later.</span>{% endif %}</legend>
+            <div class="chips">{% for p in group.parts %}<label class="chip chip--sm chip--check"{% if p.help %} title="{{ p.help }}"{% endif %}><input type="checkbox" name="show" value="{{ p.key }}"{% if p.on %} checked{% endif %}>{{ ui.icon("check", "chip__tick") }}{{ p.label }}</label>{% endfor %}</div>
+          </fieldset>
+          {% endfor %}
+        </div></details>
+        {% endif %}
         {% if dd.kind == "discord" %}
         <div class="set"><div class="set__text"><span class="t-h3">Look</span><span class="t-sm">Big card with photos, or one line</span></div><div class="seg" role="radiogroup" aria-label="Discord look"><label><input type="radio" name="style" value="card"{% if dd.opts.style != "compact" %} checked{% endif %}>Card</label><label><input type="radio" name="style" value="compact"{% if dd.opts.style == "compact" %} checked{% endif %}>Compact</label></div></div>
         <fieldset class="set set--stack" style="border:0;margin:0"><legend class="set__text"><span class="t-h3">Ping for</span><span class="t-sm">Which listings mention the person or role below</span></legend>

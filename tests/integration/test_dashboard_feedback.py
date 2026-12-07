@@ -26,6 +26,7 @@ from tests.integration import test_web as web
 from tests.integration.test_web import SEARCH_URL, Outgoing, _found, _item, _search, _state_of
 from vinted_bot.config import Settings
 from vinted_bot.db.repo import Query, RejectedListing, RejectionRecord, Repo, Watch
+from vinted_bot.deliver import contents
 from vinted_bot.engine import self_update
 from vinted_bot.engine.validation import InvalidInputError
 from vinted_bot.vinted.client import PER_PAGE, VintedClient
@@ -884,3 +885,38 @@ def test_going_back_to_skip_the_search_removes_the_one_already_saved(
     client.post("/welcome/finish", data={"state": _state_of(client.get("/welcome/ready").text)})
 
     assert asyncio.run(repo.list_queries()) == []
+
+
+async def test_what_a_place_shows_is_chosen_on_its_card(client: TestClient, repo: Repo) -> None:
+    destination_id = await _destination(repo)
+    ticked = sorted(contents.DEFAULT - {"typical"} | {"description"})
+
+    client.post(
+        f"/destinations/{destination_id}/options",
+        data={"tiers": ["steal", "deal", "normal"], "show_form": "1", "show": ticked},
+    )
+
+    destination = await repo.get_destination(destination_id)
+    assert destination is not None
+    assert destination.config["show"] == {"typical": False, "description": True}
+    page = client.get("/alerts").text
+    assert 'name="show" value="description" checked' in page
+    assert 'name="show" value="typical">' in page
+
+
+def test_other_options_leave_what_a_place_shows_alone() -> None:
+    """Only the card's own form says what it shows; a save without it changes nothing."""
+    config = _options("ntfy", {"topic": "t", "show": {"description": True}})
+
+    assert config["show"] == {"description": True}
+
+
+def test_going_back_to_the_defaults_keeps_nothing() -> None:
+    config = _options(
+        "telegram",
+        {"chat_id": "1", "show": {"typical": False}},
+        show_form="1",
+        show=sorted(contents.DEFAULT),
+    )
+
+    assert "show" not in config

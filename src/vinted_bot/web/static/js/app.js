@@ -392,7 +392,10 @@
     const isBrand = kind === "brand";
     let active = -1;
     const values = () => (hidden.value ? hidden.value.split(",").filter(Boolean) : []);
-    const show = (v) => (isBrand ? (labels["brand:" + v] || `Brand ${v}, from your link`) : orMode ? v.split("|").join(" or ") : v);
+    // "pokemon > 15" reads as "pokemon over 15": skipped only above that price.
+    const show = (v) => (isBrand ? (labels["brand:" + v] || `Brand ${v}, from your link`) : orMode ? v.split("|").join(" or ") : kind === "no" ? v.replace(/\s*>\s*/, " over ").replace(/\s*<\s*/, " under ") : v);
+    // A comma right after "> 12" is a decimal comma, not the end of the word.
+    const inPrice = () => kind === "no" && /[<>]\s*\d+$/.test(input.value);
     const render = () => {
       $$(".token", box).forEach((t) => t.remove());
       values().forEach((v) => {
@@ -406,7 +409,7 @@
       });
     };
     const add = (raw, label) => {
-      let v = String(raw).trim().replace(/,/g, " ");
+      let v = String(raw).trim().replace(/(\d),(\d)/g, "$1.$2").replace(/,/g, " ");
       if (!v) return;
       if (orMode) v = v.split(/\s+or\s+|\|/i).map((p) => p.trim()).filter(Boolean).join("|");
       if (isBrand && label) { labels["brand:" + v] = label; saveLabels(); }
@@ -443,7 +446,7 @@
       const opts = list ? $$("li[data-v]", list) : [];
       if (e.key === "ArrowDown" && opts.length) { e.preventDefault(); active = (active + 1) % opts.length; }
       else if (e.key === "ArrowUp" && opts.length) { e.preventDefault(); active = (active - 1 + opts.length) % opts.length; }
-      else if (e.key === "Enter" || e.key === ",") {
+      else if (e.key === "Enter" || (e.key === "," && !inPrice())) {
         e.preventDefault();
         if (isBrand) { const o = opts[active >= 0 ? active : 0]; if (o) add(o.dataset.v, o.dataset.label); }
         else add(input.value);
@@ -968,6 +971,11 @@ async function mark(card, value) {
     } catch (e) { box.innerHTML = '<p class="t-sm">Couldn\'t reach vinted-bot. Is it still running?</p>'; }
   }
   $$("details[data-sample]").forEach((d) => d.addEventListener("toggle", () => { if (d.open) loadSample(d); }));
+  /* "N of M parts" on an Alerts card follows its boxes as they are ticked. */
+  $$("details[data-parts]").forEach((d) => d.addEventListener("change", () => {
+    const boxes = $$("input[name=show]", d), n = $("[data-parts-count]", d);
+    if (n) n.textContent = `${boxes.filter((b) => b.checked).length} of ${boxes.length} parts`;
+  }));
   $$("form[data-autosave]").forEach((f) => {
     const save = debounce(async () => {
       const r = await post(f.dataset.autosave, new FormData(f));

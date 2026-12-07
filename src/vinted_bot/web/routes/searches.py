@@ -110,6 +110,7 @@ async def _editor(
             "typical": [views.money(v, c) for c, v in typical.items()],
             "link_price": _link_price(values),
             "blocked_count": len(blocked),
+            "excluded_count": len(await context.repo.excluded_everywhere()),
             "currency": views.symbol(views.currency_for(values["tld"])),
             # For the page to relabel the price fields when the site changes.
             "currencies": {t: views.symbol(views.currency_for(t)) for t, _, _ in views.COUNTRIES},
@@ -191,7 +192,7 @@ async def create_search(request: Request) -> Response:
         )
     except InvalidInputError as exc:
         return await _refused(request, values, None, exc)
-    await context.repo.set_routes(query_id, parsed.destination_ids)
+    await context.repo.set_routes(query_id, parsed.destination_ids, parsed.threads)
     await data.remember_brand_names(context.repo, values["labels"])
     return core.redirect(
         core.url("search_detail", id=query_id),
@@ -236,8 +237,9 @@ async def bulk(request: Request) -> Response:
 @router.get("/searches/{query_id}/edit")
 async def edit_search(request: Request, query_id: int, copy: bool = False) -> Response:
     query = await _query(request, query_id)
-    routes = await core.ctx(request).repo.explicit_routes(query_id)
-    values = forms.values_from_query(query, routes)
+    repo = core.ctx(request).repo
+    routes = await repo.explicit_routes(query_id)
+    values = forms.values_from_query(query, routes, await repo.route_threads(query_id))
     # Opened straight after "Duplicate": saving it is what starts the copy.
     values["resume"] = copy and query.paused
     return await _editor(request, values, query=query)
@@ -267,7 +269,7 @@ async def update_search(request: Request, query_id: int) -> Response:
         )
     except InvalidInputError as exc:
         return await _refused(request, values, query, exc)
-    await context.repo.set_routes(query_id, parsed.destination_ids)
+    await context.repo.set_routes(query_id, parsed.destination_ids, parsed.threads)
     await data.remember_brand_names(context.repo, values["labels"])
     if values["resume"] and query.paused:
         # A copy waits paused until it is saved the way someone wants it; this is that save.

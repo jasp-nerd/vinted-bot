@@ -77,7 +77,13 @@ class PreviewService:
         return items
 
 
-def judge(items: list[Item], query: Query, typical: dict[str, Decimal]) -> Outcome:
+def judge(
+    items: list[Item],
+    query: Query,
+    typical: dict[str, Decimal],
+    *,
+    excluded_everywhere: list[str] | None = None,
+) -> Outcome:
     """Run the search's cheap rules over a page of listings and count what each removed.
 
     Seller checks are left out: they cost a request per seller, which a preview should
@@ -87,9 +93,9 @@ def judge(items: list[Item], query: Query, typical: dict[str, Decimal]) -> Outco
     matched: list[Item] = []
     reasons: Counter[str] = Counter()
     for item in items:
-        rejection = rules.check(item) or filters.check_deal(
-            item, query, typical.get(item.currency or "")
-        )
+        rejection = rules.check(
+            item, excluded_everywhere=excluded_everywhere or []
+        ) or filters.check_deal(item, query, typical.get(item.currency or ""))
         if rejection is None:
             matched.append(item)
         else:

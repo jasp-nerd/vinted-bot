@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import json
 from decimal import Decimal
 from typing import Any
@@ -14,6 +15,7 @@ from tests.unit.sending import Recorder, bare, fast_bucket, notification, telegr
 from vinted_bot.db.repo import PendingNotification
 from vinted_bot.deliver.base import SenderConfigError
 from vinted_bot.deliver.dispatcher import TelegramBuckets
+from vinted_bot.deliver.enrich import Wants
 from vinted_bot.deliver.labels import MINUS
 from vinted_bot.deliver.preview import SAMPLE_PHOTOS, sample_notification
 from vinted_bot.deliver.ratelimit import TokenBucket
@@ -387,9 +389,16 @@ class ListingPages:
         self.photos = photos
         self.read: list[int] = []
 
-    async def __call__(self, notification: PendingNotification) -> tuple[str, ...]:
+    async def __call__(
+        self, notification: PendingNotification, wants: Wants
+    ) -> PendingNotification:
+        if not wants.photos:
+            return notification
         self.read.append(notification.item.item_id)
-        return self.photos
+        if len(self.photos) <= 1:
+            return notification
+        item = notification.item.model_copy(update={"photo_urls": self.photos})
+        return dataclasses.replace(notification, item=item)
 
 
 def all_photos_sender(recorder: Recorder, pages: ListingPages, **config: Any) -> TelegramSender:
@@ -398,7 +407,7 @@ def all_photos_sender(recorder: Recorder, pages: ListingPages, **config: Any) ->
         bot_token="t",
         client=recorder.client(),
         bucket=fast_bucket(),
-        all_photos=pages,
+        enrich=pages,
     )
 
 

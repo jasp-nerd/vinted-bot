@@ -863,3 +863,81 @@ async def test_pruning_old_listings_keeps_one_an_alert_is_still_waiting_for(
     await repo.prune_items(older_than_days=30)
 
     assert await make_dispatcher(repo, settings, FakeEndpoint()).drain() == 1
+
+
+# --- A search's own thread ------------------------------------------------------------
+
+
+class ThreadEndpoint(FakeEndpoint):
+    """Answers like a Discord webhook and keeps each request's thread."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.threads: list[str | None] = []
+
+    def handler(self, request: httpx.Request) -> httpx.Response:
+        self.calls += 1
+        self.threads.append(request.url.params.get("thread_id"))
+        return httpx.Response(200, json={"id": str(self.calls)})
+
+
+async def a_named_search(repo: Repo, name: str) -> Query:
+    query_id = await repo.add_query(
+        name=name,
+        url=f"https://www.vinted.fr/catalog?search_text={name}",
+        tld="fr",
+        params={"search_text": name},
+        poll_interval_s=60,
+    )
+    query = await repo.get_query(query_id)
+    assert query is not None
+    return query
+
+
+async def test_each_search_posts_to_its_own_thread_of_one_webhook(
+    repo: Repo, settings: Settings
+) -> None:
+    """One webhook, the Apple search in the Apple thread and the Samsung search in the
+    Samsung thread, without a second place for the same webhook."""
+    webhook = await repo.add_destination(
+        kind="discord",
+        name="phones",
+        config={"url": "https://discord.com/api/webhooks/1/x", "thread_id": "900"},
+    )
+    apple, samsung, xiaomi = [await a_named_search(repo, n) for n in ("apple", "samsung", "xi")]
+    await repo.set_routes(apple.id, [webhook], {webhook: "111"})
+    await repo.set_routes(samsung.id, [webhook], {webhook: "222"})
+    await repo.set_routes(xiaomi.id, [webhook])
+    await repo.record_new_items(apple, [listing(1), listing(2)], [webhook])
+    await repo.record_new_items(samsung, [listing(3)], [webhook])
+    await repo.record_new_items(xiaomi, [listing(4)], [webhook])
+
+    endpoint = ThreadEndpoint()
+    dispatcher = make_dispatcher(repo, settings, endpoint)
+    while await dispatcher.drain():
+        pass
+
+    # Apple's two in one message, then Samsung's, then Xiaomi's in the place's own thread.
+    assert endpoint.threads == ["111", "222", "900"]
+    assert await repo.outbox_depth() == 0
+
+
+async def test_a_searchs_thread_survives_rerouting_and_copying(repo: Repo) -> None:
+    webhook = await repo.add_destination(
+        kind="discord", name="phones", config={"url": "https://discord.com/api/webhooks/1/x"}
+    )
+    other = await repo.add_destination(
+        kind="webhook", name="hook", config={"url": "https://example.test/hook"}
+    )
+    query = await a_named_search(repo, "apple")
+    await repo.set_routes(query.id, [webhook], {webhook: "111"})
+
+    await repo.set_routes(query.id, [webhook, other])
+    copy_id = await repo.duplicate_query(query.id)
+
+    assert await repo.route_threads(query.id) == {webhook: "111"}
+    assert copy_id is not None
+    assert await repo.route_threads(copy_id) == {webhook: "111"}
+
+    await repo.set_routes(query.id, [webhook], {webhook: None})
+    assert await repo.route_threads(query.id) == {}

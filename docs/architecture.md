@@ -47,7 +47,7 @@ search saved before the rename still works and the next rename is one table.
 page's HTML and is cached for a week; filter options and brand search come live from
 `svc-filters`. `canary.py` is the weekly live check that CI runs.
 
-**`engine/`** decides what to do with the results. `dedup.py` works out what is genuinely
+**`engine/`** decides what to do with the results. `dedup.py` works out what is really
 new, `filters.py` applies your rules and says why it skipped anything, `poller.py` runs the
 loop for one search and maps failures to actions, `quiet.py` knows when a search should not
 wake anyone, `watcher.py` runs item and seller watches, `watchdog.py` compares searches

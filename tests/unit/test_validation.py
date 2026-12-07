@@ -126,3 +126,44 @@ def test_an_ai_mode_needs_a_wish_to_judge_by() -> None:
 
 def test_a_wish_without_a_mode_is_kept_for_later() -> None:
     assert validation.parse_ai(" Air Max 90, size 42 ", None) == ("Air Max 90, size 42", "off")
+
+
+@pytest.mark.parametrize(
+    ("typed", "stored"),
+    [
+        ("pokemon > 15", "pokemon > 15"),
+        ("pokemon>15", "pokemon > 15"),
+        ("Pokémon > 12,50 €", "Pokémon > 12.50"),
+        ("lot <5eur", "lot < 5"),
+        ("damaged", "damaged"),
+    ],
+)
+def test_excluded_words_read_a_price_rule_however_it_is_typed(typed: str, stored: str) -> None:
+    assert validation.parse_excluded_words([typed]) == [stored]
+
+
+@pytest.mark.parametrize("typed", ["> 15", "pokemon > cheap", "pokemon >"])
+def test_a_price_rule_that_does_not_read_says_how_to_write_it(typed: str) -> None:
+    with pytest.raises(validation.InvalidInputError, match="pokemon > 15"):
+        validation.parse_excluded_words([typed])
+
+
+@pytest.mark.parametrize(
+    ("typed", "thread"),
+    [
+        ("1234567890", "1234567890"),
+        ("https://discord.com/channels/111/222", "222"),
+        ("https://discord.com/channels/111/222/333", "222"),
+        ("https://canary.discord.com/channels/111/222", "222"),
+        ("https://t.me/c/1234567/42", "42"),
+        ("https://t.me/c/1234567/42/987", "42"),
+        ("  ", None),
+    ],
+)
+def test_a_thread_is_its_number_or_a_link_to_it(typed: str, thread: str | None) -> None:
+    assert validation.parse_thread_id(typed) == thread
+
+
+def test_a_thread_that_is_neither_says_what_to_paste() -> None:
+    with pytest.raises(validation.InvalidInputError, match="Copy link"):
+        validation.parse_thread_id("apple thread", field="thread_3")

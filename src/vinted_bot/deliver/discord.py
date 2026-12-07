@@ -41,7 +41,9 @@ import httpx
 
 from vinted_bot.db.repo import PendingNotification
 from vinted_bot.deals import Tier
+from vinted_bot.deliver import contents
 from vinted_bot.deliver.base import SenderConfigError, SendResult, parse_tiers, require
+from vinted_bot.deliver.enrich import Enrich, fill, wants_for
 from vinted_bot.deliver.ratelimit import TokenBucket
 from vinted_bot.deliver.render import BOT_NAME, ICON_URL, STATUS_COLOUR, ListingView, view
 from vinted_bot.log import get_logger
@@ -232,7 +234,7 @@ def _buttons(listing: ListingView) -> dict[str, Any]:
         buttons.append(_button(labels.message, listing.message_url))
     if listing.dashboard_url:
         buttons.append(_button(labels.dashboard, listing.search_url or listing.dashboard_url))
-    else:
+    elif listing.shows("price_check"):
         buttons.append(_button(labels.price_check, listing.price_check_url))
     return {"type": ACTION_ROW, "components": buttons}
 
@@ -276,12 +278,26 @@ def _seller_line(listing: ListingView) -> str | None:
     return " · ".join(parts) or None
 
 
+def _where(listing: ListingView, *, link_search: bool = True) -> list[str]:
+    """Which site, when it was found and which search, as far as the place shows them."""
+    parts = []
+    if listing.shows("found"):
+        parts += [f"{listing.flag} {listing.site}".strip(), _when(listing)]
+    if listing.shows("search"):
+        search = escape(listing.search_name)
+        if link_search and listing.search_url:
+            search = f"[{search}]({_link(listing.search_url)})"
+        parts.append(search)
+    return parts
+
+
+def _description(listing: ListingView) -> str | None:
+    """The start of the seller's description, as a quote."""
+    return f"> {escape(listing.description)}" if listing.description else None
+
+
 def _small_print(listing: ListingView) -> str:
     """Everything under the buttons, as subtext: the price basis, the facts, where from."""
-    search = escape(listing.search_name)
-    if listing.search_url:
-        search = f"[{search}]({_link(listing.search_url)})"
-    site = f"{listing.flag} {listing.site}".strip()
     lines = [
         listing.price_note,
         " · ".join(
@@ -292,7 +308,7 @@ def _small_print(listing: ListingView) -> str:
             )
             if part
         ),
-        f"{site} · {_when(listing)} · {search}",
+        " · ".join(_where(listing)),
     ]
     return "\n".join(f"-# {line}" for line in lines if line)
 
@@ -323,7 +339,10 @@ def card(listing: ListingView, *, photos: int = GALLERY_PHOTOS) -> dict[str, Any
             }
         )
     children.append(_buttons(listing))
-    children.append(_text(_small_print(listing)))
+    if description := _description(listing):
+        children.append(_text(description))
+    if small_print := _small_print(listing):
+        children.append(_text(small_print))
     return {"type": CONTAINER, "accent_color": listing.accent, "components": children}
 
 
@@ -334,18 +353,14 @@ def _row_text(listing: ListingView, *, link_title: bool) -> str:
         listing.rating,
         f"♥ {listing.favourites}" if listing.favourites else None,
     ]
-    third = [
-        f"{listing.flag} {listing.site}".strip(),
-        _when(listing),
-        escape(listing.search_name),
-    ]
+    third = _where(listing, link_search=False)
     if link_title and listing.can_message:
         third.append(f"[{listing.labels.message}]({_link(listing.message_url)})")
     lines = [
         first_line(listing, link_title=link_title),
         _ai_text(listing),
         " · ".join(part for part in second if part),
-        f"-# {' · '.join(part for part in third if part)}",
+        f"-# {' · '.join(part for part in third if part)}" if third else None,
     ]
     return "\n".join(line for line in lines if line)
 
@@ -525,16 +540,17 @@ def _embed_fields(listing: ListingView) -> list[dict[str, Any]]:
         if listing.rating:
             seller += f"\n{listing.rating}"
         fields.append({"name": labels.seller, "value": seller[:1024], "inline": True})
-    fields.append(
-        {"name": "Vinted", "value": f"{listing.flag} {listing.site}".strip(), "inline": True}
-    )
-    fields.append(
-        {
-            "name": listing.time_label.capitalize(),
-            "value": f"<t:{listing.listed_at}:R>",
-            "inline": True,
-        }
-    )
+    if listing.shows("found"):
+        fields.append(
+            {"name": "Vinted", "value": f"{listing.flag} {listing.site}".strip(), "inline": True}
+        )
+        fields.append(
+            {
+                "name": listing.time_label.capitalize(),
+                "value": f"<t:{listing.listed_at}:R>",
+                "inline": True,
+            }
+        )
     return fields
 
 
@@ -546,11 +562,13 @@ def _embed_card(listing: ListingView, options: DiscordOptions) -> list[dict[str,
     embeds share the listing's URL on purpose: clients merge same-URL images into the
     first embed. Only the first carries a title, so no listing ever disappears.
     """
+    author = (
+        f"{listing.headline} · {listing.search_name}"
+        if listing.shows("search")
+        else listing.headline
+    )
     embed: dict[str, Any] = {
-        "author": {
-            "name": f"{listing.headline} · {listing.search_name}"[:256],
-            "icon_url": options.avatar_url,
-        },
+        "author": {"name": author[:256], "icon_url": options.avatar_url},
         "title": listing.title[:256],
         "url": listing.url,
         "color": listing.accent,
@@ -560,7 +578,11 @@ def _embed_card(listing: ListingView, options: DiscordOptions) -> list[dict[str,
     }
     if listing.search_url:
         embed["author"]["url"] = listing.search_url
-    description = [_ai_text(listing), f"-# {listing.price_note}" if listing.price_note else None]
+    description = [
+        _ai_text(listing),
+        _description(listing),
+        f"-# {listing.price_note}" if listing.price_note else None,
+    ]
     if any(description):
         embed["description"] = "\n".join(line for line in description if line)[:4096]
     if listing.photos:
@@ -580,8 +602,14 @@ def _embed_row(listing: ListingView) -> dict[str, Any]:
             p
             for p in (
                 listing.rating,
-                f"{listing.flag} {listing.site}".strip(),
-                f"{listing.time_label} <t:{listing.listed_at}:R>",
+                *(
+                    (
+                        f"{listing.flag} {listing.site}".strip(),
+                        f"{listing.time_label} <t:{listing.listed_at}:R>",
+                    )
+                    if listing.shows("found")
+                    else ()
+                ),
             )
             if p
         )
@@ -667,6 +695,7 @@ class DiscordSender:
         dashboard_url: str | None = None,
         client: httpx.AsyncClient | None = None,
         bucket: TokenBucket | None = None,
+        enrich: Enrich | None = None,
     ) -> None:
         # Destinations made before 2.0 store the address as webhook_url.
         key = "webhook_url" if config.get("webhook_url") else "url"
@@ -675,6 +704,9 @@ class DiscordSender:
         if thread_id := config.get("thread_id"):
             self._params["thread_id"] = str(thread_id)
         self._options = DiscordOptions.from_config(config)
+        self._shown = contents.shown(config)
+        self._wants = wants_for(config)
+        self._enrich = enrich
         self._v2 = self._options.style != "classic"
         self._dashboard_url = dashboard_url
         self._client = client or httpx.AsyncClient(timeout=20.0)
@@ -688,19 +720,24 @@ class DiscordSender:
     async def send(self, batch: list[PendingNotification]) -> SendResult:
         if not batch:
             return SendResult.ok([])
-        listings = [view(n, dashboard_url=self._dashboard_url) for n in batch]
+        if len(batch) <= CARD_BATCH:
+            # Cards show what the place asked for; a digest's rows have no room for it.
+            batch = [await fill(self._enrich, self._wants, n) for n in batch]
+        listings = [view(n, dashboard_url=self._dashboard_url, shown=self._shown) for n in batch]
+        # The dispatcher hands over one thread's alerts at a time (Repo.claim_batch).
+        thread = batch[0].thread_id
         if not self._v2:
-            result, _ = await self._send_all(classic_messages(listings, self._options))
+            result, _ = await self._send_all(classic_messages(listings, self._options), thread)
             return result
 
-        result, rejected = await self._send_all(v2_messages(listings, self._options))
+        result, rejected = await self._send_all(v2_messages(listings, self._options), thread)
         if not rejected:
             return result
 
         self._v2 = False
         log.warning("discord.components_rejected", error=result.error, fallback="embeds")
         rest = [listing for listing in listings if listing.outbox_id not in result.delivered]
-        retried, _ = await self._send_all(classic_messages(rest, self._options))
+        retried, _ = await self._send_all(classic_messages(rest, self._options), thread)
         return SendResult(
             refs=result.refs | retried.refs,
             delivered=result.delivered + retried.delivered,
@@ -712,7 +749,9 @@ class DiscordSender:
             pause_all_for_s=retried.pause_all_for_s,
         )
 
-    async def _send_all(self, messages: list[Message]) -> tuple[SendResult, bool]:
+    async def _send_all(
+        self, messages: list[Message], thread: str | None = None
+    ) -> tuple[SendResult, bool]:
         """Post messages in order, stopping at the first problem.
 
         Stopping keeps the queue in order and sends nothing twice: whatever was not
@@ -722,7 +761,7 @@ class DiscordSender:
         delivered: list[int] = []
         refs: dict[int, str] = {}
         for index, message in enumerate(messages):
-            result, rejected = await self._post(message.payload, message.outbox_ids)
+            result, rejected = await self._post(message.payload, message.outbox_ids, thread)
             if result.delivered:
                 delivered.extend(result.delivered)
                 if message.editable:
@@ -762,7 +801,7 @@ class DiscordSender:
         stays embeds even if this place has since moved on to cards.
         """
         style, _, message_id = (notification.reply_ref or "").partition(":")
-        listing = view(notification, dashboard_url=self._dashboard_url)
+        listing = view(notification, dashboard_url=self._dashboard_url, shown=self._shown)
         if style == "v2":
             [message] = v2_messages([listing], self._options)
         else:
@@ -776,23 +815,35 @@ class DiscordSender:
         if style == "v2":
             payload["flags"] = IS_COMPONENTS_V2
         result, _ = await self._request(
-            "PATCH", f"{self._url}/messages/{message_id}", payload, [listing.outbox_id]
+            "PATCH",
+            f"{self._url}/messages/{message_id}",
+            payload,
+            [listing.outbox_id],
+            notification.thread_id,
         )
         return result
 
     async def _post(
-        self, payload: dict[str, Any], outbox_ids: list[int]
+        self, payload: dict[str, Any], outbox_ids: list[int], thread: str | None = None
     ) -> tuple[SendResult, bool]:
-        result, rejected = await self._request("POST", self._url, payload, outbox_ids)
+        result, rejected = await self._request("POST", self._url, payload, outbox_ids, thread)
         return result, rejected
 
     async def _request(
-        self, method: str, url: str, payload: dict[str, Any], outbox_ids: list[int]
+        self,
+        method: str,
+        url: str,
+        payload: dict[str, Any],
+        outbox_ids: list[int],
+        thread: str | None = None,
     ) -> tuple[SendResult, bool]:
+        """`thread` is the search's own thread in this place, over the place's own."""
         await self._bucket.acquire()
         # `wait` makes Discord answer a new message with the message, whose id an edit
         # needs; without it the answer is an empty 204.
         params = self._params | ({"wait": "true"} if method == "POST" else {})
+        if thread:
+            params["thread_id"] = thread
         try:
             response = await self._client.request(method, url, params=params, json=payload)
         except httpx.HTTPError as exc:

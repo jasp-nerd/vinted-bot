@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import json
 import re
+from decimal import Decimal
 from typing import Any, Final
 
 from vinted_bot.vinted.errors import MalformedResponseError
@@ -40,6 +41,7 @@ _FLIGHT_CHUNK: Final = re.compile(r'self\.__next_f\.push\(\[1,(".*?")\]\)</scrip
 _JSON_LD: Final = re.compile(r'<script type="application/ld\+json">(.*?)</script>', re.S)
 _OG_TAG: Final = re.compile(r'<meta property="og:(\w+)" content="([^"]*)"')
 _PLUGIN_START: Final = '{"data":{'
+_SHIPPING_START: Final = '"shipping":{"type":"shipping"'
 _REFERENCE: Final = re.compile(r"^\$[0-9a-zA-Z@]+(:[\w:]+)?$")
 
 # Shown on a listing that sold, in the site's language ("Verkocht", "Vendu"...). Its
@@ -139,6 +141,27 @@ def _json_ld(html: str) -> dict[str, Any]:
     return {}
 
 
+def _shipping(text: str) -> tuple[Decimal | None, str | None]:
+    """The delivery price the page shows next to the buy button, from its pricing block."""
+    index = text.find(_SHIPPING_START)
+    if index == -1:
+        return None, None
+    try:
+        block, _ = json.JSONDecoder().raw_decode(text, index + len('"shipping":'))
+    except ValueError:
+        return None, None
+    if not isinstance(block, dict):
+        return None, None
+    final = block.get("finalPrice")
+    if not isinstance(final, dict):
+        return None, None
+    amount, _ = money(final.get("amount"))
+    currency = clean_text(final.get("currencyCode"))
+    if amount is not None and block.get("isFree") is True:
+        amount = Decimal(0)
+    return amount, currency
+
+
 def parse_item_page(html: str, tld: str, item_id: int) -> ItemSnapshot:
     """Build a snapshot from an item page that loaded (HTTP 200)."""
     text = flight_text(html)
@@ -166,6 +189,7 @@ def parse_item_page(html: str, tld: str, item_id: int) -> ItemSnapshot:
     description = description or ld.get("description")
     og_title = og.get("title", "").removesuffix(" | Vinted") or None
     reviews = coerce_int(seller.get("feedback_count"))
+    shipping, shipping_currency = _shipping(text)
 
     return ItemSnapshot(
         item_id=item_id,
@@ -181,6 +205,8 @@ def parse_item_page(html: str, tld: str, item_id: int) -> ItemSnapshot:
         condition=attributes.get("condition"),
         color=attributes.get("color") or clean_text(ld.get("color")),
         description=clean_text(description),
+        shipping_price=shipping,
+        shipping_currency=shipping_currency or (currency if shipping is not None else None),
         seller_id=coerce_int(sidebar.get("seller_id") or seller.get("seller_id")),
         seller_login=clean_text(seller.get("name")),
         # A member without reviews reports 0, which is not the same as rated zero.

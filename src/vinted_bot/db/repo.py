@@ -106,6 +106,8 @@ class Query:
     seller_min_rating: float | None = None
     seller_min_reviews: int | None = None
     skip_unrated_sellers: bool = False
+    # Skip sellers Vinted marks as a business. Read from the search results; free.
+    skip_business_sellers: bool = False
     # Only alert when the total is at least this many percent under the typical price.
     deal_only_pct: int | None = None
     max_age_min: int | None = None
@@ -217,6 +219,15 @@ class Destination:
 
 
 @dataclass(frozen=True, slots=True)
+class ListingDetails:
+    """What only a listing's own page says, read for places that show it."""
+
+    description: str | None = None
+    shipping_price: Decimal | None = None
+    shipping_currency: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
 class PendingNotification:
     """One queued notification, joined with what it needs to render."""
 
@@ -253,6 +264,11 @@ class PendingNotification:
     # For an 'ai_update': what the platform called the alert it edits, or None when that
     # alert cannot be edited (it went out in a digest, or never went out).
     reply_ref: str | None = None
+    # The thread or topic the search posts to in this place, if it picked one; None
+    # means the place's own (see migration 0014).
+    thread_id: str | None = None
+    # Read from the listing's page just before sending, for a place that shows them.
+    details: ListingDetails | None = None
 
     @property
     def deal_pct(self) -> int | None:
@@ -506,7 +522,7 @@ def _validated(query: Query) -> Query:
         query,
         name=validation.parse_name(query.name, fallback=f"vinted.{query.tld}"),
         poll_interval_s=validation.parse_interval(query.poll_interval_s, default=60),
-        banned_keywords=validation.parse_words(query.banned_keywords, field="banned_keywords"),
+        banned_keywords=validation.parse_excluded_words(query.banned_keywords),
         include_terms=validation.parse_words(query.include_terms, field="include_terms"),
         regex=validation.parse_regex(query.regex),
         min_total_price=min_price,
@@ -566,6 +582,7 @@ def _query_columns(query: Query) -> dict[str, Any]:
         "seller_min_rating": query.seller_min_rating,
         "seller_min_reviews": query.seller_min_reviews,
         "skip_unrated_sellers": int(query.skip_unrated_sellers),
+        "skip_business_sellers": int(query.skip_business_sellers),
         "deal_only_pct": query.deal_only_pct,
         "max_age_min": query.max_age_min,
         "color": query.color,
@@ -775,6 +792,7 @@ def _pending(row: aiosqlite.Row) -> PendingNotification:
         seller_country=row["known_seller_country"],
         ai_verdict=json.loads(row["ai_verdict_json"]) if row["ai_verdict_json"] else None,
         reply_ref=row["reply_ref"],
+        thread_id=row["route_thread_id"],
     )
 
 
@@ -995,6 +1013,7 @@ class Repo:
             seller_min_rating=original.seller_min_rating,
             seller_min_reviews=original.seller_min_reviews,
             skip_unrated_sellers=original.skip_unrated_sellers,
+            skip_business_sellers=original.skip_business_sellers,
             deal_only_pct=original.deal_only_pct,
             max_age_min=original.max_age_min,
             color=original.color,
@@ -1013,8 +1032,8 @@ class Repo:
             ai_photos=original.ai_photos,
         )
         await conn.execute(
-            "INSERT INTO query_destinations (query_id, destination_id) "
-            "SELECT ?, destination_id FROM query_destinations WHERE query_id = ?",
+            "INSERT INTO query_destinations (query_id, destination_id, thread_id) "
+            "SELECT ?, destination_id, thread_id FROM query_destinations WHERE query_id = ?",
             (copy_id, original.id),
         )
         return copy_id
@@ -1084,6 +1103,7 @@ class Repo:
             seller_min_rating=row["seller_min_rating"],
             seller_min_reviews=row["seller_min_reviews"],
             skip_unrated_sellers=bool(row["skip_unrated_sellers"]),
+            skip_business_sellers=bool(row["skip_business_sellers"]),
             deal_only_pct=row["deal_only_pct"],
             max_age_min=row["max_age_min"],
             color=row["color"],
@@ -1355,15 +1375,29 @@ class Repo:
             (query_id, destination_id),
         )
 
-    async def set_routes(self, query_id: int, destination_ids: Iterable[int]) -> list[int]:
+    async def set_routes(
+        self,
+        query_id: int,
+        destination_ids: Iterable[int],
+        threads: Mapping[int, str | None] | None = None,
+    ) -> list[int]:
         """Replace a search's routes in one go; empty means "every destination".
+
+        `threads` sets the thread or topic for some of them (None or "" for the place's
+        own); a route it does not mention keeps the thread it had.
 
         Ids that name no destination are dropped rather than failing halfway through,
         which used to leave a search half-routed after a stale form was submitted.
         Returns the routes as stored.
         """
         wanted = sorted(set(destination_ids))
+        given = threads or {}
         async with self._db.transaction() as conn:
+            async with conn.execute(
+                "SELECT destination_id, thread_id FROM query_destinations WHERE query_id = ?",
+                (query_id,),
+            ) as cursor:
+                kept = {row["destination_id"]: row["thread_id"] for row in await cursor.fetchall()}
             await conn.execute("DELETE FROM query_destinations WHERE query_id = ?", (query_id,))
             if wanted:
                 placeholders = ",".join("?" * len(wanted))
@@ -1373,7 +1407,24 @@ class Repo:
                     "AND EXISTS (SELECT 1 FROM queries WHERE id = ?)",
                     (query_id, *wanted, query_id),
                 )
+                await conn.executemany(
+                    "UPDATE query_destinations SET thread_id = ? "
+                    "WHERE query_id = ? AND destination_id = ?",
+                    [
+                        (given[d] or None if d in given else kept.get(d), query_id, d)
+                        for d in wanted
+                    ],
+                )
         return await self.explicit_routes(query_id)
+
+    async def route_threads(self, query_id: int) -> dict[int, str]:
+        """The thread or topic a search posts to in each place that has one set."""
+        rows = await self._db.fetch_all(
+            "SELECT destination_id, thread_id FROM query_destinations "
+            "WHERE query_id = ? AND thread_id IS NOT NULL",
+            (query_id,),
+        )
+        return {row["destination_id"]: row["thread_id"] for row in rows}
 
     async def explicit_routes(self, query_id: int) -> list[int]:
         """The destinations someone picked for a search; empty means "all of them"."""
@@ -1786,6 +1837,7 @@ class Repo:
                 "sc.reviews AS cached_reviews, "
                 "COALESCE(i.seller_country, sc.country) AS known_seller_country, "
                 "v.verdict_json AS ai_verdict_json, orig.sent_ref AS reply_ref, "
+                "qd.thread_id AS route_thread_id, "
                 "i.* FROM outbox o "
                 "JOIN items i ON i.item_id = o.item_id "
                 "LEFT JOIN seller_cache sc ON sc.seller_id = i.seller_id "
@@ -1794,10 +1846,21 @@ class Repo:
                 "LEFT JOIN ai_verdicts v ON v.id = qi.ai_verdict_id "
                 "LEFT JOIN outbox orig ON orig.id = o.reply_to "
                 "LEFT JOIN watches w ON w.id = o.watch_id "
+                "LEFT JOIN query_destinations qd ON qd.query_id = o.query_id "
+                "AND qd.destination_id = o.destination_id "
                 f"WHERE o.destination_id = :destination AND {_DUE} ORDER BY o.id LIMIT :limit",
                 {"destination": destination_id, "now": now, "limit": limit},
             ) as cursor:
                 rows = list(await cursor.fetchall())
+            # One batch goes to one thread: a message cannot be in two. The rest wait for
+            # the next pass, still in the order they were found.
+            if rows:
+                thread = rows[0]["route_thread_id"]
+                cut = next(
+                    (n for n, row in enumerate(rows) if row["route_thread_id"] != thread),
+                    len(rows),
+                )
+                rows = rows[:cut]
 
             if rows:
                 await conn.executemany(
@@ -2084,6 +2147,16 @@ class Repo:
             )
             for row in rows
         ]
+
+    async def excluded_everywhere(self) -> list[str]:
+        """Words left out of every search, as Settings keeps them."""
+        return _json_list(await self.get_state_value("excluded_words")) or []
+
+    async def set_excluded_everywhere(self, words: list[str]) -> list[str]:
+        """Replace the words left out of every search. Returns them as stored."""
+        cleaned = validation.parse_excluded_words(words, field="words")
+        await self.set_state_value("excluded_words", json.dumps(cleaned))
+        return cleaned
 
     async def blocked_seller_ids(self) -> set[int]:
         rows = await self._db.fetch_all("SELECT seller_id FROM blocked_sellers")

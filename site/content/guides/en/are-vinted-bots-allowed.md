@@ -57,7 +57,7 @@ Watch out in particular for:
 
 An alert bot reads the same search results anyone sees when they open Vinted without logging in. It doesn't need an account, so there's none attached to its activity. You still buy with your own account, by hand, like any other shopper.
 
-That's why paid alert services advertise "no Vinted login required", and why it's a fair claim: there's genuinely no account for Vinted to restrict.
+That's why paid alert services advertise "no Vinted login required", and why it's a fair claim: there's no account for Vinted to restrict.
 
 ### But your IP can still be slowed down
 

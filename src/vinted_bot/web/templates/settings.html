@@ -11,7 +11,7 @@
 </div>
 <div class="settings" data-tabs>
   <nav class="snav" aria-label="Settings sections">
-    {% for id, label, ic in [("general", "General", "settings"), ("vinted", "Connection to Vinted", "activity"), ("ai", "AI verdict", "sparkles"), ("phone", "Open on your phone", "smartphone"), ("access", "Password", "lock"), ("updates", "Updates", "download"), ("data", "Your data", "server"), ("blocked", "Blocked sellers", "ban"), ("advanced", "Advanced", "sliders-horizontal"), ("about", "About and legal", "info")] %}
+    {% for id, label, ic in [("general", "General", "settings"), ("vinted", "Connection to Vinted", "activity"), ("ai", "AI verdict", "sparkles"), ("phone", "Open on your phone", "smartphone"), ("access", "Password", "lock"), ("updates", "Updates", "download"), ("data", "Your data", "server"), ("excluded", "Left-out words", "filter"), ("blocked", "Blocked sellers", "ban"), ("advanced", "Advanced", "sliders-horizontal"), ("about", "About and legal", "info")] %}
     <a href="#{{ id }}"{% if loop.first %} aria-current="true"{% endif %}>{{ ui.icon(ic) }}{{ label }}</a>
     {% endfor %}
   </nav>
@@ -178,6 +178,23 @@
         <div class="set"><div class="set__text"><span class="t-h3">Download your finds</span><span class="t-sm">{{ "{:,}".format(finds) }} {{ "find" if finds == 1 else "finds" }}, with prices, links and which search found them.</span></div><div class="btn-row"><a class="btn btn--secondary btn--sm" href="/export.csv" download>{{ ui.icon("download", "i-sm") }}Spreadsheet (CSV)</a><a class="btn btn--ghost btn--sm" href="/export.json" download>{{ ui.icon("download", "i-sm") }}JSON</a></div></div>
         <div class="set"><div class="set__text"><span class="t-h3">Finds are kept for {{ retention }} days</span><span class="t-sm">Saved and watched ones stay. To keep them longer, set VINTED_BOT_ITEM_RETENTION_DAYS=90 {% if access.container %}in the container's environment and recreate it{% else %}in the .env file in the folder vinted-bot starts from, and restart it{% endif %}.</span></div></div>
       </div>
+    </section>
+
+    <section class="ssec" id="excluded" aria-labelledby="h-excluded">
+      <h2 class="t-h2" id="h-excluded">Words left out of every search</h2>
+      <p>Listings with one of these words in the title or brand never alert you, in any search. Add a price to leave a word out only above it: <b>pokemon &gt; 15</b> skips Pokémon listings over 15 and keeps the cheaper ones. Prices include buyer protection.</p>
+      <form class="card" method="post" action="/settings/excluded">
+        <div class="set set--stack">
+          <div class="field" style="margin:0">
+            <label class="label" for="excl">Words</label>
+            <div class="tokens" data-tokens="no">
+              <input type="hidden" name="words" value="{{ excluded }}" data-token-value>
+              <input id="excl" type="text" placeholder="Add a word, like replica" autocomplete="off">
+            </div>
+          </div>
+          <div class="row"><button class="btn btn--secondary btn--sm" type="submit">Save words</button></div>
+        </div>
+      </form>
     </section>
 
     <section class="ssec" id="blocked" aria-labelledby="h-blocked">
