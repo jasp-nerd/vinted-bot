@@ -43,6 +43,7 @@ from vinted_bot.vinted.client import VintedClient
 from vinted_bot.vinted.proxies import ProxyRotation
 from vinted_bot.vinted.session import SessionManager
 from vinted_bot.vinted.taxonomy import Taxonomy
+from vinted_bot.vinted.traffic import Traffic
 from vinted_bot.vinted.transport import Transport, TransportPool, build_transport
 
 log = get_logger(__name__)
@@ -111,7 +112,8 @@ class Application:
             repo = Repo(db)
 
             proxies = ProxyRotation.from_file(settings.proxy_file)
-            pool = _transport_pool(settings)
+            traffic = Traffic(settings.max_searches_per_s)
+            pool = _transport_pool(settings, traffic)
             # For the health check ping, the daily update check and usage statistics,
             # never for Vinted.
             http = httpx.AsyncClient(timeout=10.0)
@@ -125,12 +127,12 @@ class Application:
                     pool,
                     rotate_after_minutes=settings.session_rotate_minutes,
                     proxies=proxies,
+                    traffic=traffic,
                 )
                 client = VintedClient(
                     None,
                     sessions,
                     keep_raw=settings.keep_raw_json,
-                    searches_per_s=settings.max_searches_per_s,
                 )
                 dispatcher = Dispatcher(
                     repo=repo,
@@ -526,7 +528,7 @@ def _make_icon(settings: Settings) -> None:
         log.warning("app.icon_failed", error=str(exc))
 
 
-def _transport_pool(settings: Settings) -> TransportPool:
+def _transport_pool(settings: Settings, traffic: Traffic) -> TransportPool:
     """Where Vinted requests go: one transport per proxy, or one without."""
     mock_dir = settings.mock_scenario_dir if settings.fetch_mode == "mock" else None
 
@@ -536,6 +538,7 @@ def _transport_pool(settings: Settings) -> TransportPool:
             timeout=settings.request_timeout_s,
             proxy=proxy,
             mock_dir=mock_dir,
+            traffic=traffic,
         )
 
     return TransportPool(build)

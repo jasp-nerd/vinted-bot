@@ -243,16 +243,11 @@ def item_view(entry: FeedItem, now: int) -> dict[str, Any]:
     if entry.query_id is None and item.seller_login:
         name = f"Followed seller {item.seller_login}"
     return {
+        **offer_view(item),
         "id": item.item_id,
         "seq": entry.seq,
-        "url": item.url,
-        "title": item.title,
-        "photo": item.photo_url,
         "dominant": None,
-        "price": money(item.price, item.currency),
-        "total": money(total, item.currency),
         "total_num": float(total) if total is not None else None,
-        "meta": _meta(item),
         "deal_pct": deal if deal is not None and deal >= DEAL_BADGE_MIN_PCT else None,
         "typical": money(entry.typical_price, item.currency) if entry.typical_price else None,
         "rating": stars,
@@ -264,7 +259,6 @@ def item_view(entry: FeedItem, now: int) -> dict[str, Any]:
         "search": search_chip(entry.query_id, name, entry.query_color),
         "seller": item.seller_login,
         "seller_id": item.seller_id,
-        "tld": item.tld,
         "ai": _ai_chip(entry),
     }
 
@@ -276,17 +270,17 @@ def _meta(item: Item) -> str:
 
 
 def offer_view(item: Item) -> dict[str, Any]:
-    """A listing seen on Vinted but not stored, so without the actions a find has."""
+    """What a card shows of any listing. One only seen on Vinted has nothing more; a
+    stored find adds its actions (`item_view`)."""
+    total = item.total_price if item.total_price is not None else item.price
     return {
         "url": item.url,
         "title": item.title,
         "photo": item.photo_url,
         "price": money(item.price, item.currency),
-        "total": money(
-            item.total_price if item.total_price is not None else item.price, item.currency
-        ),
+        "total": money(total, item.currency),
         "meta": _meta(item),
-        "site": f"vinted.{item.tld}",
+        "tld": item.tld,
     }
 
 

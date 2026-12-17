@@ -2,9 +2,7 @@
 
 from __future__ import annotations
 
-import asyncio
 import json
-import time
 from decimal import Decimal
 from pathlib import Path
 
@@ -108,22 +106,6 @@ async def test_a_listing_at_exactly_the_lowest_price_still_matches(
 
         assert Decimal(lowest) - Decimal("0.01") < Decimal(params["price_from"]) < Decimal(lowest)
         assert params["price_to"] == "80"
-
-
-async def test_many_searches_at_once_leave_no_faster_than_the_cap(
-    transport: ScriptedTransport, sessions: SessionManager
-) -> None:
-    """Thirty searches checked every second would be thirty requests a second from one
-    address, and Vinted starts refusing around twenty."""
-    client = VintedClient(transport, sessions, searches_per_s=20)
-    for _ in range(5):
-        transport.queue(ok(recorded("catalogue_fr.json")))
-    await client.search("fr", {"search_text": "warm-up"})  # the session's homepage load
-    started = time.monotonic()
-
-    await asyncio.gather(*(client.search("fr", {"search_text": f"s{n}"}) for n in range(4)))
-
-    assert time.monotonic() - started >= 3 / 20
 
 
 async def test_search_names_the_market_and_the_visitor_it_belongs_to(

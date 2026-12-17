@@ -27,6 +27,7 @@ from vinted_bot.vinted import headers as hdr
 from vinted_bot.vinted import urls
 from vinted_bot.vinted.errors import BlockedError, NetworkError
 from vinted_bot.vinted.proxies import QUARANTINE_BLOCKED_S, QUARANTINE_NETWORK_S, ProxyRotation
+from vinted_bot.vinted.traffic import Traffic
 from vinted_bot.vinted.transport import Transport, TransportError, TransportPool
 
 log = get_logger(__name__)
@@ -106,7 +107,9 @@ class SessionManager:
         *,
         rotate_after_minutes: int = 60,
         proxies: ProxyRotation | None = None,
+        traffic: Traffic | None = None,
     ) -> None:
+        self.traffic = traffic or Traffic()
         self._db = db
         self._pool: TransportPool | None = None
         self._transport: Transport | None = None
@@ -206,8 +209,22 @@ class SessionManager:
         await self._db.execute("DELETE FROM sessions WHERE tld = ?", (tld,))
         return current
 
+    async def take_turn(self, tld: str, *, ahead: bool = False, can_wait: bool = False) -> Session:
+        """The site's session, returned when one request may be sent with it (see `Traffic`).
+
+        The session current after the wait is the one to use. If it was dropped meanwhile,
+        the turn is given up and the line joined again once there is a new one: turns kept
+        while a homepage loads would all be used in the same instant.
+        """
+        while True:
+            await self.get(tld)
+            await self.traffic.turn(ahead=ahead, can_wait=can_wait)
+            if (session := self._usable(self._cache.get(tld))) is not None:
+                return session
+
     async def bootstrap(self, tld: str) -> Session:
         """Load the site's homepage the way a browser would, and keep what it sets."""
+        await self.traffic.turn(ahead=True)  # every search on this site is waiting for it
         identity = hdr.pick_identity()
         proxy = self._proxies.acquire()
         root = urls.site_root(tld)
@@ -241,6 +258,7 @@ class SessionManager:
 
         cookies = dict(response.cookies)
         if SESSION_COOKIE not in cookies:
+            self.traffic.refused(None)  # a challenge page, sent with a 200
             raise BlockedError(
                 f"vinted.{tld} served a page but set no {SESSION_COOKIE} cookie. "
                 "Run the check in docs/troubleshooting.md to see whether your address is "

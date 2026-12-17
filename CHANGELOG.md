@@ -11,9 +11,19 @@ becomes the text of its GitHub release, so write it for the people running the a
 - **See what's already on Vinted for a search**
   ([#61](https://github.com/jasp-nerd/vinted-bot/issues/61), thanks @Valendrew). Alerts
   only cover what's listed after you add a search. **Available now** on a search's page
-  shows what matches at this moment, cheapest first, with your own filters applied. It reads
-  one page per country site, only when you open it, and says when there may be more. After
-  Vinted refuses a request, it pauses for ten minutes, or longer if Vinted asks.
+  shows what matches at this moment, cheapest first, by your filters on price, words and
+  condition. It reads one page per country site, only when you open it, and says when there
+  may be more. After Vinted refuses a request, it pauses for ten minutes, or longer if
+  Vinted asks.
+
+### Changed
+
+- **The speed limit covers every request to Vinted**, not just searches
+  ([#62](https://github.com/jasp-nerd/vinted-bot/issues/62), thanks @Valendrew). Seller
+  profiles, listing pages, new sessions and the search editor's lookups used to go out on
+  top of `VINTED_BOT_MAX_SEARCHES_PER_S`, so lowering it after Vinted blocked you did less
+  than it promised. Most setups won't notice. If yours makes close to 8 requests a second,
+  checks come a little less often; what an alert is waiting for gets a head start.
 
 ### Fixed
 

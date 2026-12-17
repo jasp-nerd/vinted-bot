@@ -87,7 +87,7 @@
     <p class="item__title" title="{{ it.title }}">{{ it.title }}</p>
     {% if it.meta %}<p class="item__meta">{{ it.meta }}</p>{% endif %}
     <div class="item__prices">
-      <span class="item__base"><span>{{ it.price }}</span>{% if show_site %}<span>{{ it.site }}</span>{% endif %}</span>
+      <span class="item__base"><span>{{ it.price }}</span>{% if show_site %}<span>vinted.{{ it.tld }}</span>{% endif %}</span>
       <span class="item__total">{{ it.total }} <small>incl. fees</small>{{ icon("shield-check") }}</span>
     </div>
   </div>

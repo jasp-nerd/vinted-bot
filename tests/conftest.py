@@ -13,7 +13,8 @@ from vinted_bot.config import Settings
 from vinted_bot.db import Database, apply_pending
 from vinted_bot.db.repo import Repo
 from vinted_bot.telemetry import recorder
-from vinted_bot.vinted.transport import Response
+from vinted_bot.vinted.traffic import Traffic
+from vinted_bot.vinted.transport import Response, follow
 
 # What uvicorn reports for a browser on this computer. Starlette's test client says
 # "testclient", which is no address at all, and a dashboard listening beyond loopback
@@ -35,6 +36,7 @@ class ScriptedTransport:
         self.root_responses: list[Response] = []
         self.requests: list[dict[str, Any]] = []
         self.closed = False
+        self.traffic = Traffic()
         self._default_cookies = {"access_token_web": "test-token"}
 
     def queue(self, response: Response) -> None:
@@ -66,7 +68,24 @@ class ScriptedTransport:
         follow_redirects: bool = True,
     ) -> Response:
         self.requests.append({"url": url, "headers": headers, "cookies": cookies, "params": params})
+        return await follow(
+            self._answer,
+            url,
+            headers=headers,
+            cookies=cookies,
+            params=params,
+            follow_redirects=follow_redirects,
+            traffic=self.traffic,
+        )
 
+    async def _answer(
+        self, url: str, headers: dict[str, str], params: dict[str, str] | None
+    ) -> tuple[Response, dict[str, str]]:
+        del headers, params
+        response = self._next_response(url)
+        return response, response.cookies
+
+    def _next_response(self, url: str) -> Response:
         # Homepage requests succeed with a session cookie unless a test says otherwise, so
         # that tests about the catalog do not have to set one up. API calls are the
         # site's own /api/v2 and the svc-* services on the api. host.

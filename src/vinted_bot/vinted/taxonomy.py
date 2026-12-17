@@ -216,7 +216,7 @@ class Taxonomy:
 
     async def _refresh_from_page(self, tld: str) -> list[dict[str, Any]]:
         """Fetch the search page and bank the category tree it carries."""
-        session = await self._sessions.get(tld)
+        session = await self._sessions.take_turn(tld)
         transport = self._sessions.transport_for(session)
         try:
             response = await transport.get(
@@ -307,7 +307,7 @@ class Taxonomy:
         on_api_host: bool,
         _retry: bool = True,
     ) -> Any:
-        session = await self._sessions.get(tld)
+        session = await self._sessions.take_turn(tld)
         transport = self._sessions.transport_for(session)
         if on_api_host:
             headers = hdr.catalogue_headers(

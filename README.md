@@ -159,7 +159,7 @@ Or open it directly: **[Open in Claude](https://claude.ai/new?q=Please%20help%20
 - Setup on first run: paste a link or build the search, then send a test alert.
 - No settings file to edit: the Telegram bot, a password and a switch to open the dashboard on your phone are all in it.
 - "Not sent": every skipped listing with the reason it was skipped.
-- "Available now": what is already on Vinted for a search, cheapest first, with your filters applied.
+- "Available now": what is already on Vinted for a search, cheapest first, with your filters on price, words and condition applied.
 - A watchlist for price drops and sold items, and for new uploads from a seller.
 - Stats: finds per day, the busiest hours, the typical price per search, how many alerts got through.
 

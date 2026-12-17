@@ -121,13 +121,18 @@ class Rules:
         blocked_sellers: frozenset[int] = frozenset(),
         rates: Mapping[str, Decimal] | None = None,
         excluded_everywhere: Sequence[str] = (),
+        allow_promoted: bool = False,
     ) -> Rejection | None:
         """Return why this listing should be skipped, or None if it passes the cheap rules.
 
         `rates` are euro exchange rates (see engine/rates.py), needed only by searches
         whose sites price in more than one currency. `excluded_everywhere` is the list
-        of words left out of every search, from the dashboard's Settings.
+        of words left out of every search, from the dashboard's Settings. `allow_promoted`
+        is for showing what is for sale rather than what is new.
         """
+        if item.promoted and not allow_promoted:
+            # Boosted listings resurface old stock. They are not new, whatever the feed says.
+            return Rejection("promoted", "listing is a paid bump")
         rates = rates or {}
         return (
             _check_origin(item, self.query, blocked_sellers)
@@ -202,9 +207,6 @@ class Rules:
 
 
 def _check_origin(item: Item, query: Query, blocked_sellers: frozenset[int]) -> Rejection | None:
-    if item.promoted:
-        # Boosted listings resurface old stock. They are not new, whatever the feed says.
-        return Rejection("promoted", "listing is a paid bump")
     if item.seller_id is not None and item.seller_id in blocked_sellers:
         return Rejection(
             "blocked_seller", f"seller {item.seller_login or item.seller_id} is blocked"
