@@ -19,7 +19,9 @@ from fastapi.responses import Response
 from vinted_bot.db.repo import DuplicateSearchError, Query
 from vinted_bot.engine import health, validation
 from vinted_bot.engine.validation import InvalidInputError
-from vinted_bot.web import core, data, forms, security, views
+from vinted_bot.vinted.errors import VintedError
+from vinted_bot.web import available, core, data, forms, security, views
+from vinted_bot.web.preview import RestingError
 
 router = APIRouter()
 
@@ -386,6 +388,43 @@ async def search_detail(request: Request, query_id: int) -> Response:
         },
         snapshot=snapshot,
     )
+
+
+@router.get("/searches/{query_id}/available")
+async def available_now(request: Request, query_id: int) -> Response:
+    """What already is on Vinted for this search. Asks Vinted, so only a click leads here."""
+    context = core.ctx(request)
+    query = await _query(request, query_id)
+    page: dict[str, Any] = {
+        "nav": "searches",
+        "query": query,
+        "color": views.color_css(query.color),
+        "found": None,
+        "problem": None,
+        "paused_until": None,
+    }
+    status_code = 200
+    if context.previews is None:
+        page["problem"] = "This page works while the app itself is running."
+        status_code = 503
+    else:
+        try:
+            found = await available.find(context.repo, context.previews, query)
+        except RestingError as exc:
+            page["paused_until"] = views.clock(
+                int(time.time() + exc.rest_s) + 60, await core.timezone(context)
+            )
+        except VintedError as exc:
+            page["problem"] = f"Vinted didn't answer: {exc}."
+            status_code = 502
+        else:
+            page["found"] = {
+                "items": [views.offer_view(item) for item in found.outcome.matched],
+                "seen": found.outcome.seen,
+                "full": [f"vinted.{site}" for site in found.full],
+                "removed": views.removed_view(found.outcome.removed),
+            }
+    return await core.render(request, "search-available.html", page, status_code=status_code)
 
 
 async def _yesterday_by_now(context: core.WebContext, query_id: int, tz: Any) -> int:
