@@ -194,6 +194,7 @@ async def send_test(
     dashboard_url: str | None,
     bot_token: str | None,
     thread_id: str | None = None,
+    quiet: bool = False,
     tld: str = DEFAULT_SAMPLE_TLD,
     client: httpx.AsyncClient | None = None,
 ) -> TestResult:
@@ -202,7 +203,7 @@ async def send_test(
     `dashboard_url` is where real alerts link the dashboard (managed.dashboard_url), so
     the sample looks like them. `bot_token` is the bot's current token
     (managed.bot_token). `thread_id` is the channel, thread or topic to try instead of
-    the place's own. `tld` picks the
+    the place's own, and `quiet` only shows that it arrives: no ping and no sound. `tld` picks the
     site the sample pretends to be from, which sets its language and currency. `client`
     lets a caller that already holds a connection pool reuse it.
     """
@@ -213,10 +214,9 @@ async def send_test(
             "chat first, then test again.",
         )
 
-    if thread_id:
-        # Only to see that it arrives there; nobody needs to be called for that.
-        quiet = {**destination.config, "silent": True, "mention": None}
-        destination = replace(destination, config=quiet)
+    if quiet:
+        config = {**destination.config, "silent": True, "mention": None}
+        destination = replace(destination, config=config)
 
     async with contextlib.AsyncExitStack() as stack:
         if client is None:

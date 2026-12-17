@@ -293,9 +293,9 @@ async def test_destination(request: Request, destination_id: int) -> JSONRespons
     context = core.ctx(request)
     destination = await _destination(request, destination_id)
     # The search editor tries the channel or thread typed there, before it is saved.
-    typed = str((await request.form()).get("thread") or "")
+    typed = (await request.form()).get("thread")
     try:
-        thread_id = validation.parse_thread_id(typed)
+        thread_id = validation.parse_thread_id(str(typed or ""))
     except InvalidInputError as exc:
         return JSONResponse({"ok": False, "message": exc.message})
     result = await send_test(
@@ -303,6 +303,7 @@ async def test_destination(request: Request, destination_id: int) -> JSONRespons
         dashboard_url=await managed.dashboard_url(context.settings, context.repo),
         bot_token=await managed.bot_token(context.settings, context.repo, destination.kind),
         thread_id=thread_id,
+        quiet=typed is not None,
         tld=await _sample_tld(context),
         client=context.http,
     )

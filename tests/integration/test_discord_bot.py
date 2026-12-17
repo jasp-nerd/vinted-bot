@@ -424,7 +424,9 @@ async def test_a_test_from_the_search_editor_goes_to_the_typed_channel(
     good = client.post(f"/destinations/{place}/test", data={"thread": TRAINERS}).json()
     bad = client.post(f"/destinations/{place}/test", data={"thread": PRIVATE}).json()
 
-    assert discord.posted == [(TRAINERS, "bot"), (MAIN, "webhook")]
+    client.post(f"/destinations/{place}/test", data={"thread": ""})
+
+    assert discord.posted == [(TRAINERS, "bot"), (MAIN, "webhook"), (MAIN, "webhook")]
     assert (good["ok"], bad["ok"]) == (True, False)
     assert not any("@everyone" in payload for payload in discord.payloads)
 
