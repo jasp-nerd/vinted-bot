@@ -6,6 +6,8 @@ becomes the text of its GitHub release, so write it for the people running the a
 
 ## [Unreleased]
 
+## [2.7.0] - 2026-12-17
+
 ### Added
 
 - **See what's already on Vinted for a search**
@@ -604,7 +606,8 @@ First version, never tagged as a release: polling with a stale-catalog watchdog,
 the total price including buyer protection, Discord, Telegram, ntfy, RSS and webhook
 delivery through a reliable outbox, and a web dashboard.
 
-[Unreleased]: https://github.com/jasp-nerd/vinted-bot/compare/v2.6.0...HEAD
+[Unreleased]: https://github.com/jasp-nerd/vinted-bot/compare/v2.7.0...HEAD
+[2.7.0]: https://github.com/jasp-nerd/vinted-bot/compare/v2.6.0...v2.7.0
 [2.6.0]: https://github.com/jasp-nerd/vinted-bot/compare/v2.5.1...v2.6.0
 [2.5.1]: https://github.com/jasp-nerd/vinted-bot/compare/v2.5.0...v2.5.1
 [2.5.0]: https://github.com/jasp-nerd/vinted-bot/compare/v2.4.0...v2.5.0
