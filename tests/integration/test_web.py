@@ -1681,3 +1681,26 @@ async def test_a_blocked_seller_s_finds_do_not_shorten_the_page(
     page = client.get("/").text
 
     assert page.count('class="item ') == 50
+
+
+def _older_row(page: str) -> str:
+    """The opening tag of the row holding "Show older finds"."""
+    found = re.search(r"<div[^>]*>\s*<button[^>]*data-older=", page)
+    assert found is not None
+    return found.group(0)
+
+
+async def test_a_short_finds_page_keeps_its_older_button_for_when_cards_are_dropped(
+    client: TestClient, repo: Repo
+) -> None:
+    """The page drops its oldest cards as new finds arrive (issue #64). With the button
+    missing, there would be no way back to them."""
+    await _found(repo, await _search(repo), _item(1))
+
+    assert " hidden>" in _older_row(client.get("/").text)
+
+
+async def test_finds_sorted_by_price_have_no_older_button(client: TestClient, repo: Repo) -> None:
+    await _found(repo, await _search(repo), _item(1))
+
+    assert "data-older" not in client.get("/?sort=cheap").text
