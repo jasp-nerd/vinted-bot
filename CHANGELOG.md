@@ -6,6 +6,23 @@ becomes the text of its GitHub release, so write it for the people running the a
 
 ## [Unreleased]
 
+### Added
+
+- **Each search in its own Discord channel, from one place.** A webhook can only post to its
+  own channel and that channel's threads. Set up a Discord bot once, under Alerts, and any
+  search can post to any channel, thread or forum post in your server: paste its link under
+  "Where alerts go". Your webhook stays as it is, for everything else. The dashboard walks
+  you through it in about five minutes.
+- **Send a test to a search's own channel, thread or topic**, next to the field, before you
+  save it.
+
+### Fixed
+
+- **Alerts are no longer lost when a Discord thread or Telegram topic can't be posted to**,
+  because it was deleted or closed, or the link was to another channel. They go to the main
+  channel instead, and a message there says what is wrong. Saving a search now checks the
+  Discord link too.
+
 ## [2.7.0] - 2026-12-17
 
 ### Added

@@ -25,7 +25,7 @@ from tests.conftest import LOCAL_CLIENT, ScriptedTransport, telegram_message
 from vinted_bot.botctl.telegram_bot import claim_pairing
 from vinted_bot.config import Settings
 from vinted_bot.db import Database
-from vinted_bot.db.repo import Repo
+from vinted_bot.db.repo import Repo, RouteThread
 from vinted_bot.vinted.client import VintedClient
 from vinted_bot.vinted.models import Item
 from vinted_bot.vinted.session import SessionManager
@@ -593,7 +593,7 @@ async def test_a_search_can_post_to_its_own_discord_thread(client: TestClient, r
     )
     page = client.get(f"/searches/{query_id}/edit").text
 
-    assert await repo.route_threads(query_id) == {webhook: "222"}
+    assert await repo.route_threads(query_id) == {webhook: RouteThread("222")}
     assert f'name="thread_{webhook}" type="text" value="222"' in page
 
 

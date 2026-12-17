@@ -143,6 +143,7 @@ Or open it directly: **[Open in Claude](https://claude.ai/new?q=Please%20help%20
 **Getting told**
 
 - Discord cards with the photo gallery, the total price and Buy, Message and Open buttons.
+- A Discord channel or thread per search, or a Telegram topic, all from one place.
 - Telegram photo cards, plus `/list`, `/pause` and `/add` to manage searches from the chat.
 - ntfy push notifications to your phone, no account needed.
 - Email, Slack, Pushover, Gotify, Matrix and more through [Apprise](https://github.com/caronc/apprise).

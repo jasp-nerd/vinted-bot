@@ -2,7 +2,8 @@
 
 A webhook is the whole integration: paste a URL, get notifications. No bot to invite, no
 gateway connection to keep alive, and when someone deletes the webhook we get a clean 404
-instead of a bot that silently stops working.
+instead of a bot that silently stops working. Only searches that post to other channels
+than the webhook's need a bot (discord_bot.py); it sends the same messages.
 
 Listings go out as Components V2 cards, laid out for a phone: an accent bar in the
 search's colour (green for a deal), then one line with the total price, the deal badge,
@@ -41,7 +42,7 @@ import httpx
 
 from vinted_bot.db.repo import PendingNotification
 from vinted_bot.deals import Tier
-from vinted_bot.deliver import contents
+from vinted_bot.deliver import contents, discord_bot
 from vinted_bot.deliver.base import SenderConfigError, SendResult, parse_tiers, require
 from vinted_bot.deliver.enrich import Enrich, fill, wants_for
 from vinted_bot.deliver.ratelimit import TokenBucket
@@ -683,8 +684,25 @@ def status_classic(message: str, options: DiscordOptions) -> dict[str, Any]:
 # --- Sending --------------------------------------------------------------------------
 
 
+@dataclass(frozen=True, slots=True)
+class Route:
+    """How a message gets where it goes: through the webhook to its channel or one of its
+    threads, or through the bot to any channel or thread that let the bot in."""
+
+    channel: str | None = None
+    by_bot: bool = False
+
+    def closed(self, response: httpx.Response) -> str | None:
+        """Why this channel cannot be posted to, if that is what Discord is saying. The
+        webhook or the message being wrong is something else."""
+        if self.by_bot:
+            return discord_bot.problem(response) if discord_bot.refused(response) else None
+        return discord_bot.thread_problem(response) if self.channel else None
+
+
 class DiscordSender:
-    """Posts listings to one Discord webhook."""
+    """Posts listings through one Discord webhook, and through the bot for searches with a
+    channel of their own."""
 
     kind = "discord"
 
@@ -696,13 +714,18 @@ class DiscordSender:
         client: httpx.AsyncClient | None = None,
         bucket: TokenBucket | None = None,
         enrich: Enrich | None = None,
+        bot_token: str | None = None,
     ) -> None:
         # Destinations made before 2.0 store the address as webhook_url.
         key = "webhook_url" if config.get("webhook_url") else "url"
         self._url = require(config, key, self.kind)
-        self._params = {"with_components": "true"}
-        if thread_id := config.get("thread_id"):
-            self._params["thread_id"] = str(thread_id)
+        self._thread_id = str(config["thread_id"]) if config.get("thread_id") else None
+        self._bot_token = bot_token
+        # Channels that turned out to need the bot.
+        self._beyond_webhook: set[str] = set()
+        # Discord bans an address that keeps trying a token it refused. A new token makes a
+        # new sender (Dispatcher._sender_for), which starts over.
+        self._bot_refused = False
         self._options = DiscordOptions.from_config(config)
         self._shown = contents.shown(config)
         self._wants = wants_for(config)
@@ -725,33 +748,53 @@ class DiscordSender:
             batch = [await fill(self._enrich, self._wants, n) for n in batch]
         listings = [view(n, dashboard_url=self._dashboard_url, shown=self._shown) for n in batch]
         # The dispatcher hands over one thread's alerts at a time (Repo.claim_batch).
-        thread = batch[0].thread_id
-        if not self._v2:
-            result, _ = await self._send_all(classic_messages(listings, self._options), thread)
-            return result
+        return await self._send_to(listings, self._routes(batch[0].thread_id))
 
-        result, rejected = await self._send_all(v2_messages(listings, self._options), thread)
-        if not rejected:
-            return result
+    def _routes(self, channel: str | None) -> list[Route]:
+        """The ways to get a message out, best first: to the channel or thread its search
+        picked, to the place's own thread, and to the webhook's channel. A find is worth
+        little by the time someone has fixed a channel, so a closed one is passed over.
 
-        self._v2 = False
-        log.warning("discord.components_rejected", error=result.error, fallback="embeds")
+        The webhook goes before the bot. It shows the place's own name and picture, and
+        its threads keep working when the bot doesn't.
+        """
+        routes = []
+        for target in dict.fromkeys((channel, self._thread_id)):
+            if target and target not in self._beyond_webhook:
+                routes.append(Route(target))
+            if target and self._bot_token:
+                routes.append(Route(target, by_bot=True))
+        return [*routes, Route()]
+
+    async def _send_to(self, listings: list[ListingView], routes: list[Route]) -> SendResult:
+        """Send in the style this place uses, along the first route that is open."""
+        route, *others = routes
+        messages = v2_messages if self._v2 else classic_messages
+        result, rejected = await self._send_all(messages(listings, self._options), route)
+        passed_over = None
+        if rejected:
+            self._v2 = False
+            log.warning("discord.components_rejected", error=result.error, fallback="embeds")
+        elif result.thread_problem:
+            routes = others
+            if others[0].channel != route.channel:
+                passed_over = result.thread_problem
+                log.warning("discord.channel_closed", channel=route.channel, error=result.error)
+        else:
+            if route.by_bot and route.channel and result.delivered:
+                # The bot is what reaches this one; no need to ask the webhook every time.
+                self._beyond_webhook.add(route.channel)
+            return result
         rest = [listing for listing in listings if listing.outbox_id not in result.delivered]
-        retried, _ = await self._send_all(classic_messages(rest, self._options), thread)
-        return SendResult(
-            refs=result.refs | retried.refs,
-            delivered=result.delivered + retried.delivered,
-            retry=retried.retry,
-            held=retried.held,
-            retry_after_s=retried.retry_after_s,
-            permanent_error=retried.permanent_error,
-            error=retried.error,
-            pause_all_for_s=retried.pause_all_for_s,
+        then = await self._send_to(rest, routes)
+        return dataclasses.replace(
+            then,
+            refs=result.refs | then.refs,
+            delivered=result.delivered + then.delivered,
+            thread_problem=passed_over or then.thread_problem,
         )
 
-    async def _send_all(
-        self, messages: list[Message], thread: str | None = None
-    ) -> tuple[SendResult, bool]:
+    async def _send_all(self, messages: list[Message], route: Route) -> tuple[SendResult, bool]:
         """Post messages in order, stopping at the first problem.
 
         Stopping keeps the queue in order and sends nothing twice: whatever was not
@@ -761,7 +804,9 @@ class DiscordSender:
         delivered: list[int] = []
         refs: dict[int, str] = {}
         for index, message in enumerate(messages):
-            result, rejected = await self._post(message.payload, message.outbox_ids, thread)
+            result, rejected = await self._request(
+                "POST", route, message.payload, message.outbox_ids
+            )
             if result.delivered:
                 delivered.extend(result.delivered)
                 if message.editable:
@@ -780,78 +825,96 @@ class DiscordSender:
                     error=result.error,
                     pause_all_for_s=result.pause_all_for_s,
                     refs=refs,
+                    thread_problem=result.thread_problem,
                 ),
                 rejected,
             )
         return SendResult(delivered=delivered, refs=refs), False
 
     async def send_status(self, message: str) -> str | None:
-        if self._v2:
-            result, rejected = await self._post(status_v2(message, self._options), [])
-            if not rejected:
+        routes = self._routes(None)
+        while True:
+            payload = (status_v2 if self._v2 else status_classic)(message, self._options)
+            result, rejected = await self._request("POST", routes[0], payload, [])
+            if rejected:
+                self._v2 = False
+            elif result.thread_problem:
+                del routes[0]
+            else:
                 return result.failure
-            self._v2 = False
-        result, _ = await self._post(status_classic(message, self._options), [])
-        return result.failure
 
     async def edit(self, notification: PendingNotification) -> SendResult:
         """Redraw a sent alert with what is known now: the AI's verdict.
 
-        In the style it was sent in, which `reply_ref` records: a message sent as embeds
-        stays embeds even if this place has since moved on to cards.
+        In the style it was sent in and where it was sent, both of which `reply_ref`
+        records: a message sent as embeds stays embeds even if this place has since moved
+        on to cards.
         """
-        style, _, message_id = (notification.reply_ref or "").partition(":")
+        style, message_id, route = _read_ref(notification.reply_ref or "")
         listing = view(notification, dashboard_url=self._dashboard_url, shown=self._shown)
         if style == "v2":
             [message] = v2_messages([listing], self._options)
         else:
             [message] = classic_messages([listing], self._options)
-        # An edit keeps the sender's name and picture, and cannot change how it notified.
-        payload = {
-            key: value
-            for key, value in message.payload.items()
-            if key not in {"username", "avatar_url", "flags"}
-        }
+        # An edit cannot change how the message notified.
+        payload = {key: value for key, value in message.payload.items() if key != "flags"}
         if style == "v2":
             payload["flags"] = IS_COMPONENTS_V2
         result, _ = await self._request(
-            "PATCH",
-            f"{self._url}/messages/{message_id}",
-            payload,
-            [listing.outbox_id],
-            notification.thread_id,
+            "PATCH", route, payload, [listing.outbox_id], message_id=message_id
         )
         return result
-
-    async def _post(
-        self, payload: dict[str, Any], outbox_ids: list[int], thread: str | None = None
-    ) -> tuple[SendResult, bool]:
-        result, rejected = await self._request("POST", self._url, payload, outbox_ids, thread)
-        return result, rejected
 
     async def _request(
         self,
         method: str,
-        url: str,
+        route: Route,
         payload: dict[str, Any],
         outbox_ids: list[int],
-        thread: str | None = None,
+        *,
+        message_id: str | None = None,
     ) -> tuple[SendResult, bool]:
-        """`thread` is the search's own thread in this place, over the place's own."""
+        if route.by_bot and self._bot_refused:
+            return SendResult(held=outbox_ids, thread_problem=discord_bot.BAD_TOKEN), False
         await self._bucket.acquire()
-        # `wait` makes Discord answer a new message with the message, whose id an edit
-        # needs; without it the answer is an empty 204.
-        params = self._params | ({"wait": "true"} if method == "POST" else {})
-        if thread:
-            params["thread_id"] = thread
+        params: dict[str, str] = {}
+        headers = {}
+        if route.by_bot:
+            url = f"{discord_bot.API}/channels/{route.channel}/messages"
+            headers = discord_bot.headers(self._bot_token or "")
+        else:
+            url = f"{self._url}/messages" if message_id else self._url
+            # `wait` makes Discord answer a new message with the message, whose id an edit
+            # needs; without it the answer is an empty 204.
+            params = {"with_components": "true"} | ({} if message_id else {"wait": "true"})
+            if route.channel:
+                params["thread_id"] = route.channel
+        if route.by_bot or message_id:
+            # Only a webhook's new message can choose its name and picture.
+            payload = {k: v for k, v in payload.items() if k not in {"username", "avatar_url"}}
+        if message_id:
+            url += f"/{message_id}"
         try:
-            response = await self._client.request(method, url, params=params, json=payload)
+            response = await self._client.request(
+                method, url, params=params, json=payload, headers=headers
+            )
         except httpx.HTTPError as exc:
             return SendResult.transient(outbox_ids, f"could not reach Discord: {exc}"), False
+        if closed := route.closed(response):
+            if closed == discord_bot.BAD_TOKEN:
+                self._bot_refused = True
+            error = f"Discord answered {response.status_code}: {closed}"
+            return SendResult(held=outbox_ids, thread_problem=closed, error=error), False
+        return self._outcome(response, payload, outbox_ids, route)
 
+    @staticmethod
+    def _outcome(
+        response: httpx.Response, payload: dict[str, Any], outbox_ids: list[int], route: Route
+    ) -> tuple[SendResult, bool]:
+        """What Discord's answer means for these alerts, and whether it refused Components V2."""
         if response.is_success:
             return SendResult(
-                delivered=outbox_ids, refs=self._refs(payload, response, outbox_ids)
+                delivered=outbox_ids, refs=_refs(payload, response, outbox_ids, route)
             ), False
 
         if response.status_code == HTTPStatus.TOO_MANY_REQUESTS:
@@ -902,25 +965,31 @@ class DiscordSender:
 
         return SendResult.transient(outbox_ids, f"Discord answered {response.status_code}"), False
 
-    @staticmethod
-    def _refs(
-        payload: dict[str, Any], response: httpx.Response, outbox_ids: list[int]
-    ) -> dict[int, str]:
-        """What to call a message about one listing: its style and Discord's id."""
-        if len(outbox_ids) != 1:
-            return {}
-        try:
-            message_id = response.json().get("id")
-        except (ValueError, AttributeError):
-            return {}
-        if not isinstance(message_id, str):
-            return {}
-        style = "v2" if payload.get("flags", 0) & IS_COMPONENTS_V2 else "classic"
-        return {outbox_ids[0]: f"{style}:{message_id}"}
-
     async def aclose(self) -> None:
         if self._owns_client:
             await self._client.aclose()
+
+
+def _refs(
+    payload: dict[str, Any], response: httpx.Response, outbox_ids: list[int], route: Route
+) -> dict[int, str]:
+    """What to call a message about one listing: its style, Discord's id and its route."""
+    if len(outbox_ids) != 1:
+        return {}
+    try:
+        message_id = response.json().get("id")
+    except (ValueError, AttributeError):
+        return {}
+    if not isinstance(message_id, str):
+        return {}
+    style = "v2" if payload.get("flags", 0) & IS_COMPONENTS_V2 else "classic"
+    sender = "bot" if route.by_bot else "webhook"
+    return {outbox_ids[0]: f"{style}:{message_id}:{sender}:{route.channel or ''}"}
+
+
+def _read_ref(ref: str) -> tuple[str, str, Route]:
+    style, message_id, sender, channel = [*ref.split(":"), "", "", ""][:4]
+    return style, message_id, Route(channel or None, by_bot=sender == "bot")
 
 
 def _retry_after(response: httpx.Response) -> float:

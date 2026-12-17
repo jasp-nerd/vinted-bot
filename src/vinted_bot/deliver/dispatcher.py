@@ -194,7 +194,7 @@ def build_sender(
     destination: Destination,
     client: httpx.AsyncClient,
     *,
-    telegram_token: str | None,
+    bot_token: str | None,
     dashboard_url: str | None,
     on_chat_moved: ChatMoved | None = None,
     enrich: Enrich | None = None,
@@ -202,15 +202,21 @@ def build_sender(
 ) -> Sender:
     """The sender for a destination, or SenderConfigError saying what is missing.
 
-    `telegram_token` is the bot's token as it is now (managed.telegram_token): it can be
-    set or changed from the dashboard while the app runs, so it is not read from settings.
+    `bot_token` is the one for this kind of place as it is now (managed.bot_token): it can
+    be set or changed from the dashboard while the app runs, so it is not read from settings.
     """
     config: dict[str, Any] = destination.config
     match destination.kind:
         case "discord":
-            return DiscordSender(config, dashboard_url=dashboard_url, client=client, enrich=enrich)
+            return DiscordSender(
+                config,
+                dashboard_url=dashboard_url,
+                client=client,
+                enrich=enrich,
+                bot_token=bot_token,
+            )
         case "telegram":
-            if telegram_token is None:
+            if bot_token is None:
                 raise SenderConfigError(
                     "a Telegram destination exists but no bot token is set; add it on the "
                     "Alerts page"
@@ -218,7 +224,7 @@ def build_sender(
             buckets = telegram_buckets or TelegramBuckets()
             return TelegramSender(
                 config,
-                bot_token=telegram_token,
+                bot_token=bot_token,
                 dashboard_url=dashboard_url,
                 client=client,
                 bucket=buckets.for_chat(config),
@@ -362,6 +368,7 @@ class Dispatcher:
 
         await self._repo.mark_sent(result.delivered, result.refs)
         if result.delivered:
+            await self._note_thread(destination, batch[0], result.thread_problem)
             await self._repo.reset_destination_failures(destination_id)
             _count_delivered(sender.kind, batch, set(result.delivered))
 
@@ -396,6 +403,25 @@ class Dispatcher:
 
         await self._requeue(destination_id, sender.kind, batch, result, handled)
         return len(result.delivered)
+
+    async def _note_thread(
+        self, destination: Destination, alert: PendingNotification, problem: str | None
+    ) -> None:
+        """Say once, where the alerts now arrive, that the thread picked for them is closed.
+        It is tried again with every alert, so this also notices when it works."""
+        known = (
+            alert.thread_problem if alert.thread_id else destination.config.get("thread_problem")
+        )
+        if problem == known:
+            return
+        await self._repo.note_thread_problem(destination.id, alert.thread_id, problem)
+        if problem:
+            whose = f"Alerts for {alert.query_name}" if alert.thread_id else "Alerts"
+            notice = (
+                f"{whose} come here for now, because the channel or thread picked for them "
+                f"didn't work. {problem}"
+            )
+            await self._repo.queue_status_notice(notice, only=destination.id)
 
     async def _send_edits(self, sender: Sender, edits: list[PendingNotification]) -> None:
         """Redraw sent alerts with the AI's verdict that arrived after them.
@@ -528,9 +554,7 @@ class Dispatcher:
         # Keyed on the settings too: pairing a Telegram chat rewrites them, and a sender
         # built from the old ones would keep sending nowhere. And on the bot's token,
         # which the dashboard can replace while this runs.
-        token = None
-        if destination.kind == "telegram":
-            token = await managed.telegram_token(self._settings, self._repo)
+        token = await managed.bot_token(self._settings, self._repo, destination.kind)
         # And on the dashboard's address, which the phone access switch changes.
         dashboard = await managed.dashboard_url(self._settings, self._repo)
         signature = json.dumps([destination.config, token, dashboard], sort_keys=True)
@@ -543,7 +567,7 @@ class Dispatcher:
         sender = build_sender(
             destination,
             self._client,
-            telegram_token=token,
+            bot_token=token,
             dashboard_url=dashboard,
             on_chat_moved=self._chat_moved,
             enrich=self._enrich,

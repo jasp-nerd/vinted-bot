@@ -982,6 +982,22 @@ async function mark(card, value) {
       catch (err) { toast(text, { ok: r.ok, bad: !r.ok, ms: 9000 }); }
     });
   });
+  /* In the search editor: a sample to the channel or thread typed there, saved or not. */
+  document.addEventListener("click", (e) => {
+    const b = e.target.closest("[data-test-thread]");
+    if (!b) return;
+    busy(b, async () => {
+      const thread = $("input", b.closest(".field")).value;
+      const r = await post(`/destinations/${b.dataset.testThread}/test`, { thread });
+      toast(r.message + (!r.ok && r.detail ? " " + r.detail : ""), { ok: r.ok, bad: !r.ok, ms: 9000 });
+    });
+  });
+  /* What was known about the saved channel says nothing about the one being typed. */
+  $$("[data-thread-now]").forEach((n) => $("input", n.closest(".field")).addEventListener("input", () => { n.hidden = true; }));
+  /* Adding the Discord bot to a server happens in another tab; coming back shows it. */
+  document.addEventListener("click", (e) => {
+    if (e.target.closest("[data-reload-after]")) window.addEventListener("focus", () => location.reload(), { once: true });
+  });
   /* "What it looks like": a sample alert drawn by the server with the card's options,
    * fetched when opened and again after each change while it is open. */
   async function loadSample(d) {
@@ -1064,31 +1080,31 @@ async function mark(card, value) {
   const picked = $("[data-kind-pick]:checked");
   if (picked) $$("[data-preview-for]").forEach((p) => { p.hidden = !p.dataset.previewFor.split(" ").includes(picked.value); });
 
-  /* ── Telegram bot token: checked with Telegram, then kept ── */
-  /* In the add-a-place choice (setup and the Alerts page) a good token swaps the
-   * BotFather steps for the pairing button; on the bot card it reloads the page. */
+  /* ── A bot's token: checked with Telegram or Discord, then kept ── */
+  /* In the add-a-place choice (setup and the Alerts page) a good Telegram token swaps the
+   * BotFather steps for the pairing button; on a bot's card it reloads the page. */
   document.addEventListener("click", async (e) => {
-    const b = e.target.closest("[data-tg-token-save]");
+    const b = e.target.closest("[data-token-save]");
     if (!b || b.disabled) return;
-    const field = b.closest("[data-tg-token]");
+    const field = b.closest("[data-token]");
     const input = $("input", field);
     $$(".help--error", field).forEach((n) => n.remove());
     input.removeAttribute("aria-invalid");
     b.disabled = true;
     let r;
-    try { r = await post("/destinations/telegram/token", { telegram_token: input.value }); }
+    try { r = await post(field.dataset.token, { [input.name]: input.value }); }
     catch (err) { r = { ok: false, error: "Couldn't reach vinted-bot. Is it still running?" }; }
     finally { b.disabled = false; }
     if (!r.ok) {
       input.setAttribute("aria-invalid", "true");
-      const help = $("[data-tg-token-help]", field); if (help) help.hidden = true;
+      const help = $("[data-token-help]", field); if (help) help.hidden = true;
       const p = document.createElement("p"); p.className = "help help--error"; p.dataset.fieldError = "";
       p.innerHTML = icon("circle-alert") + `<span>${esc(r.error || "That didn't work.")}</span>`;
       field.appendChild(p); input.focus();
       return;
     }
     const choice = b.closest("[data-tg-choice]");
-    if (!choice) { sessionStorage.setItem("vs-after", JSON.stringify({ text: `Saved. vinted-bot now sends through @${r.bot}.` })); location.reload(); return; }
+    if (!choice) { sessionStorage.setItem("vs-after", JSON.stringify({ text: `Saved. This is your bot: ${r.bot}.` })); location.reload(); return; }
     input.value = "";
     const setup = $("[data-tg-setup]", choice); if (setup) setup.hidden = true;
     $$("[data-tg-bot]", choice).forEach((n) => { n.textContent = r.bot; });

@@ -125,7 +125,10 @@ async def test_a_discord_card_carries_the_verdict() -> None:
 async def test_a_discord_alert_waits_for_its_message_id() -> None:
     recorder = Recorder(httpx.Response(200, json={"id": "9001"}))
     result = await discord(recorder).send([notification(1)])
-    assert (recorder.requests[0].url.params["wait"], result.refs) == ("true", {1: "v2:9001"})
+    assert (recorder.requests[0].url.params["wait"], result.refs) == (
+        "true",
+        {1: "v2:9001:webhook:"},
+    )
 
 
 async def test_a_discord_alert_is_redrawn_in_place() -> None:
