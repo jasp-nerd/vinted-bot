@@ -64,8 +64,17 @@ class ScriptedTransport:
         cookies: dict[str, str] | None = None,
         params: dict[str, str] | None = None,
         follow_redirects: bool = True,
+        ahead: bool = False,
     ) -> Response:
-        self.requests.append({"url": url, "headers": headers, "cookies": cookies, "params": params})
+        self.requests.append(
+            {
+                "url": url,
+                "headers": headers,
+                "cookies": cookies,
+                "params": params,
+                "ahead": ahead,
+            }
+        )
 
         # Homepage requests succeed with a session cookie unless a test says otherwise, so
         # that tests about the catalog do not have to set one up. API calls are the

@@ -168,9 +168,10 @@ class Settings(BaseSettings):
     max_searches_per_s: float = Field(
         default=8.0,
         gt=0,
-        description="At most this many searches leave this computer per second, all searches "
-        "together; any more wait their turn. Vinted answered 12 a second from one address "
-        "without complaint and started refusing at 20.",
+        description="At most this many requests to Vinted leave this computer per second: "
+        "searches, seller profiles, listing pages and everything else together. Any more "
+        "wait their turn, new searches last. Vinted answered 12 searches a second from one "
+        "address without complaint and started refusing at 20.",
     )
     request_timeout_s: float = Field(
         default=15.0, gt=0, description="Seconds to wait for Vinted before giving up on a request."

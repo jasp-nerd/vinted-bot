@@ -8,7 +8,6 @@ assumed it was are the ones whose issue trackers fill up with tracebacks.
 
 from __future__ import annotations
 
-import asyncio
 import random
 import time
 from collections.abc import Callable
@@ -83,28 +82,6 @@ def _cache_missing_floor(price_from: str | None, now: int) -> str:
     return f"{floor - offset if floor > offset else offset:.5f}"
 
 
-class Pace:
-    """Spaces requests out to at most `per_s` a second, in the order they asked.
-
-    Each caller reserves the next free moment and waits for it outside the lock, so a
-    burst of searches comes due on the same tick and leaves one after another instead of
-    all at once.
-    """
-
-    def __init__(self, per_s: float) -> None:
-        self._gap_s = 1.0 / per_s
-        self._next = 0.0
-        self._lock = asyncio.Lock()
-
-    async def wait(self) -> None:
-        async with self._lock:
-            now = time.monotonic()
-            start = max(now, self._next)
-            self._next = start + self._gap_s
-        if start > now:
-            await asyncio.sleep(start - now)
-
-
 class VintedClient:
     """Reads search results, members and listings from one or more Vinted country sites."""
 
@@ -115,14 +92,11 @@ class VintedClient:
         *,
         keep_raw: bool = False,
         rng: random.Random | None = None,
-        searches_per_s: float | None = None,
     ) -> None:
         self._transport = transport
         self._sessions = sessions
         self._keep_raw = keep_raw
         self._rng = rng or random.Random()
-        # Every search goes through the same address, and Vinted counts them together.
-        self._pace = Pace(searches_per_s) if searches_per_s else None
 
     async def search(self, tld: str, params: dict[str, str]) -> list[Item]:
         """Return the current first page of a search, newest first.
@@ -137,8 +111,6 @@ class VintedClient:
         return await self._search(tld, params, per_page=PER_PAGE)
 
     async def _search(self, tld: str, params: dict[str, str], *, per_page: int) -> list[Item]:
-        if self._pace is not None:
-            await self._pace.wait()
         query = urls.catalogue_params(params)
         now = int(time.time())
         query["price_from"] = _cache_missing_floor(query.get("price_from"), now)
@@ -299,15 +271,19 @@ class VintedClient:
         else:
             headers = hdr.page_headers(tld, session.identity)
 
-        started = time.monotonic()
         try:
             response = await transport.get(
-                url, headers=headers, cookies=session.cookie_header, params=params
+                url,
+                headers=headers,
+                cookies=session.cookie_header,
+                params=params,
+                # A seller or a listing page is what an alert already found is waiting for.
+                ahead=style != "catalogue",
             )
         except TransportError as exc:
             raise NetworkError(str(exc)) from exc
         if style == "catalogue":
-            telemetry.sample("vinted_search_ms", (time.monotonic() - started) * 1000)
+            telemetry.sample("vinted_search_ms", response.elapsed_s * 1000)
 
         try:
             if not (gone_ok and response.status_code in _GONE_STATUSES):

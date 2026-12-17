@@ -35,7 +35,9 @@ protocol so the HTTP client is a swappable detail: plain httpx by default, curl_
 browser TLS fingerprint if you turn it on, or a replay-from-disk transport for tests and
 offline development. `session.py` gets an anonymous session by loading the homepage the way
 a browser would, one site at a time, keeps each session's cookies to itself, stores it so a
-restart does not need a new handshake, and replaces it on a timer. `client.py` holds every
+restart does not need a new handshake, and replaces it on a timer. `pace.py` is the one
+speed limit on all of it: each request waits for its turn inside the transport, redirects
+included, and new searches go after whatever an alert or a site is already waiting for. `client.py` holds every
 call: the search, a member's public profile (country, rating), a member's wardrobe, a
 listing's public page (read by `item_page.py`, because the JSON item endpoints refuse
 anything that is not a real browser), and the reachability check behind the dashboard's

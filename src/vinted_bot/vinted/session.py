@@ -220,6 +220,7 @@ class SessionManager:
                 root,
                 headers=hdr.document_headers(tld, identity),
                 follow_redirects=True,
+                ahead=True,
             )
         except TransportError as exc:
             self._proxies.bench(proxy, QUARANTINE_NETWORK_S, "could not connect")

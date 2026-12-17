@@ -224,6 +224,7 @@ class Taxonomy:
                 headers=hdr.document_headers(tld, session.identity),
                 cookies=session.cookie_header,
                 follow_redirects=True,
+                ahead=True,
             )
         except TransportError as exc:
             raise NetworkError(f"could not load the vinted.{tld} search page: {exc}") from exc
@@ -322,6 +323,7 @@ class Taxonomy:
                 headers=headers,
                 cookies=session.cookie_header,
                 params=params,
+                ahead=True,
             )
         except TransportError as exc:
             raise NetworkError(str(exc)) from exc

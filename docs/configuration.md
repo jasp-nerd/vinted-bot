@@ -97,7 +97,7 @@ found it, labelled "found" rather than "listed".
 
 | Variable | Default | What it does |
 |---|---|---|
-| `MAX_SEARCHES_PER_S` | `8` | At most this many searches leave this computer per second, all searches together. Any more wait their turn for a fraction of a second, rather than all firing at once. Vinted answered 12 a second from one address without complaint and started refusing at 20. |
+| `MAX_SEARCHES_PER_S` | `8` | At most this many requests to Vinted leave this computer per second. Despite the name it covers everything: searches, seller profiles, listing pages, new sessions, the search editor's lookups, and every redirect. Any more wait their turn. What an alert is waiting for goes before new searches, so a low limit mostly makes checks less frequent; with seller filters, alerts can still arrive later, because each new listing's seller takes one request. Vinted answered 12 searches a second from one address without complaint and started refusing at 20. |
 | `SESSION_ROTATE_MINUTES` | `60` | Start a fresh anonymous session after this long. Blocks track session age more than request rate. |
 | `HTTP_IMPERSONATE` | `false` | Make requests present a real browser's TLS fingerprint. Needs the `impersonate` extra. Only worth turning on if you are being blocked while the same search loads fine in a browser. |
 | `PROXY_FILE` | unset | Path to a text file of proxy URLs, one per line (blank lines and `#` comments ignored). Used in turn; one that gets refused sits out for ten minutes. If all of them are sitting out, requests go direct rather than not at all. Rarely needed. |

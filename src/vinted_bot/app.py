@@ -40,6 +40,7 @@ from vinted_bot.engine.watcher import Watcher
 from vinted_bot.log import get_logger
 from vinted_bot.telemetry.service import Telemetry, asyncio_errors
 from vinted_bot.vinted.client import VintedClient
+from vinted_bot.vinted.pace import Pace
 from vinted_bot.vinted.proxies import ProxyRotation
 from vinted_bot.vinted.session import SessionManager
 from vinted_bot.vinted.taxonomy import Taxonomy
@@ -130,7 +131,6 @@ class Application:
                     None,
                     sessions,
                     keep_raw=settings.keep_raw_json,
-                    searches_per_s=settings.max_searches_per_s,
                 )
                 dispatcher = Dispatcher(
                     repo=repo,
@@ -529,6 +529,7 @@ def _make_icon(settings: Settings) -> None:
 def _transport_pool(settings: Settings) -> TransportPool:
     """Where Vinted requests go: one transport per proxy, or one without."""
     mock_dir = settings.mock_scenario_dir if settings.fetch_mode == "mock" else None
+    pace = Pace(settings.max_searches_per_s)
 
     def build(proxy: str | None) -> Transport:
         return build_transport(
@@ -536,6 +537,7 @@ def _transport_pool(settings: Settings) -> TransportPool:
             timeout=settings.request_timeout_s,
             proxy=proxy,
             mock_dir=mock_dir,
+            pace=pace,
         )
 
     return TransportPool(build)

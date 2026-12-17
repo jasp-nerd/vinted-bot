@@ -2,9 +2,7 @@
 
 from __future__ import annotations
 
-import asyncio
 import json
-import time
 from decimal import Decimal
 from pathlib import Path
 
@@ -110,20 +108,18 @@ async def test_a_listing_at_exactly_the_lowest_price_still_matches(
         assert params["price_to"] == "80"
 
 
-async def test_many_searches_at_once_leave_no_faster_than_the_cap(
-    transport: ScriptedTransport, sessions: SessionManager
+async def test_only_new_searches_wait_behind_everything_else(
+    client: VintedClient, transport: ScriptedTransport
 ) -> None:
-    """Thirty searches checked every second would be thirty requests a second from one
-    address, and Vinted starts refusing around twenty."""
-    client = VintedClient(transport, sessions, searches_per_s=20)
-    for _ in range(5):
-        transport.queue(ok(recorded("catalogue_fr.json")))
-    await client.search("fr", {"search_text": "warm-up"})  # the session's homepage load
-    started = time.monotonic()
+    """A seller lookup is what an alert already found is waiting for, and a homepage is
+    what every search on its site is waiting for."""
+    transport.queue(ok(recorded("catalogue_fr.json")))
+    transport.queue(ok(recorded("user_fr.json")))
 
-    await asyncio.gather(*(client.search("fr", {"search_text": f"s{n}"}) for n in range(4)))
+    await client.search("fr", {"search_text": "nike"})
+    await client.seller("fr", 1)
 
-    assert time.monotonic() - started >= 3 / 20
+    assert [request["ahead"] for request in transport.requests] == [True, False, True]
 
 
 async def test_search_names_the_market_and_the_visitor_it_belongs_to(

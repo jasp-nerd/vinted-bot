@@ -6,6 +6,15 @@ becomes the text of its GitHub release, so write it for the people running the a
 
 ## [Unreleased]
 
+### Changed
+
+- **The speed limit covers every request to Vinted**, not just searches
+  ([#62](https://github.com/jasp-nerd/vinted-bot/issues/62), thanks @Valendrew). Seller
+  profiles, listing pages, new sessions and the search editor's lookups used to go out on
+  top of `VINTED_BOT_MAX_SEARCHES_PER_S`, so lowering it after Vinted blocked you did less
+  than it promised. Most setups won't notice. If yours makes close to 8 requests a second,
+  checks come a little less often; what an alert is waiting for goes first.
+
 ## [2.6.0] - 2026-12-07
 
 ### Added
