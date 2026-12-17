@@ -424,8 +424,8 @@
       let data = {};
       try { data = await (await fetch(`/api/filters/${encodeURIComponent(tld())}/brands?q=${encodeURIComponent(q)}&catalog_ids=${encodeURIComponent(cats)}`)).json(); } catch (e) { data = {}; }
       if (input.value.trim() !== q) return;
-      const hits = (data.brands || []).slice(0, 8);
-      list.innerHTML = "";
+      const hits = data.brands || [];
+      list.innerHTML = ""; list.scrollTop = 0; active = -1; input.removeAttribute("aria-activedescendant");
       hits.forEach((b, i) => {
         const li = document.createElement("li");
         li.setAttribute("role", "option"); li.id = `opt-${i}`; li.dataset.v = b.id; li.dataset.label = b.title;
@@ -455,7 +455,7 @@
       else if (e.key === "Backspace" && !input.value) { const v = values(); v.pop(); hidden.value = v.join(","); render(); changed(); return; }
       else return;
       opts.forEach((o, i) => o.setAttribute("aria-selected", i === active));
-      if (opts[active]) input.setAttribute("aria-activedescendant", opts[active].id);
+      if (opts[active]) { input.setAttribute("aria-activedescendant", opts[active].id); opts[active].scrollIntoView({ block: "nearest" }); }
     });
     if (!isBrand) input.addEventListener("blur", () => { if (input.value.trim()) add(input.value); });
     if (list) list.addEventListener("mousedown", (e) => { const li = e.target.closest("li[data-v]"); if (li) { e.preventDefault(); add(li.dataset.v, li.dataset.label); } });

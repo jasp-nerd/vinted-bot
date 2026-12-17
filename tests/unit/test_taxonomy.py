@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 from typing import Any
 
@@ -289,6 +290,83 @@ async def test_brand_search_within_a_category_uses_the_scoped_endpoint(
         "filter_search_text": "nik",
         "attribute_ids[catalog]": "1242",
     }
+
+
+def _queue_json(transport: ScriptedTransport, payload: object, status_code: int = 200) -> None:
+    transport.queue(
+        Response(status_code=status_code, text=json.dumps(payload), headers={}, cookies={})
+    )
+
+
+async def test_the_brand_typed_in_full_comes_first(
+    taxonomy: Taxonomy, transport: ScriptedTransport
+) -> None:
+    names = {1: "Paco Rabanne", 2: "Rabe", 3: "Rab"}
+    _queue_json(transport, {"brands": [{"id": n, "title": title} for n, title in names.items()]})
+
+    brands = await taxonomy.brands("fr", "rab")
+
+    assert [brand["title"] for brand in brands] == ["Rab", "Paco Rabanne", "Rabe"]
+
+
+# As many as Vinted ever suggests.
+_FULL_LIST = [{"id": n, "title": f"Rabbit {n}"} for n in range(1, 11)]
+
+
+@pytest.mark.parametrize(("catalog_ids", "key"), [("", "brands"), ("5", "options")])
+async def test_a_full_list_gets_the_brands_of_listings_with_that_word(
+    taxonomy: Taxonomy, transport: ScriptedTransport, catalog_ids: str, key: str
+) -> None:
+    _queue_json(transport, {key: _FULL_LIST})
+    found = {10: "Rabbit 10", 53: "Nike", 54: "Crabtree", 55: "Maison Rabih", 56: "Rab"}
+    options = [{"id": str(n), "title": title, "items_count": 3} for n, title in found.items()]
+    _queue_json(transport, {"options": options})
+
+    brands = await taxonomy.brands("fr", "rab", catalog_ids)
+
+    rab, rabih = {"id": 56, "title": "Rab"}, {"id": 55, "title": "Maison Rabih"}
+    assert brands == [rab, *_FULL_LIST, rabih]
+    request = transport.requests[-1]
+    assert request["url"] == "https://api.vinted.fr/svc-filters/filters/facets"
+    category = {"attribute_ids[catalog]": catalog_ids} if catalog_ids else {}
+    assert request["params"] == {"filter_code": "brand", "search_text": "rab", **category}
+
+
+async def test_the_suggestions_stay_when_the_longer_list_fails(
+    taxonomy: Taxonomy, transport: ScriptedTransport
+) -> None:
+    _queue_json(transport, {"brands": _FULL_LIST})
+    _queue_json(transport, {}, status_code=500)
+
+    assert await taxonomy.brands("fr", "rab") == _FULL_LIST
+
+
+async def test_the_longer_list_is_not_asked_for_while_vinted_wants_rest(
+    db: Database, repo: Repo, transport: ScriptedTransport
+) -> None:
+    sessions = SessionManager(db, transport)
+    sessions.traffic.refused(60)
+    _queue_json(transport, {"brands": _FULL_LIST})
+
+    assert await Taxonomy(sessions, repo).brands("fr", "rab") == _FULL_LIST
+    assert "/api/v2/brands" in transport.requests[-1]["url"]
+
+
+async def test_the_suggestions_do_not_wait_for_a_slow_longer_list(
+    taxonomy: Taxonomy, transport: ScriptedTransport, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _queue_json(transport, {"brands": _FULL_LIST})
+    _queue_json(transport, {"options": [{"id": 56, "title": "Rab"}]})
+    answer = transport.get
+
+    async def slowly(*args: Any, **kwargs: Any) -> Response:
+        await asyncio.sleep(0.01)
+        return await answer(*args, **kwargs)
+
+    monkeypatch.setattr(transport, "get", slowly)
+    monkeypatch.setattr("vinted_bot.vinted.taxonomy._MORE_BRANDS_TIMEOUT_S", 0)
+
+    assert await taxonomy.brands("fr", "rab") == _FULL_LIST
 
 
 async def test_a_blank_brand_query_asks_vinted_nothing(
