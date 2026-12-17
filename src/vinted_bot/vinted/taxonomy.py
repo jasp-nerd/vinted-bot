@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 import time
 from collections.abc import Callable
 from http import HTTPStatus
@@ -25,7 +26,7 @@ from vinted_bot.log import get_logger
 from vinted_bot.vinted import headers as hdr
 from vinted_bot.vinted import urls
 from vinted_bot.vinted.client import raise_for_status
-from vinted_bot.vinted.errors import MalformedResponseError, NetworkError
+from vinted_bot.vinted.errors import MalformedResponseError, NetworkError, VintedError
 from vinted_bot.vinted.session import SessionManager
 from vinted_bot.vinted.transport import TransportError
 
@@ -37,8 +38,9 @@ CATALOG_TREE_TTL_S: Final = 7 * 24 * 3600
 # The filters whose options the picker can ask for. Anything else 404s on Vinted's side.
 FACET_CODES: Final[frozenset[str]] = frozenset({"status", "color", "size", "material"})
 
-# How many autocomplete rows to hand the UI. Vinted's own dropdown shows about this many.
-_MAX_BRANDS: Final = 15
+# Vinted never suggests more brands than this, whatever page or size is asked for.
+_SUGGESTED_BRANDS: Final = 10
+_MORE_BRANDS_TIMEOUT_S: Final = 1.0
 
 # The tree JSON inside the page is ~1MB before compaction; this bounds the bracket walk.
 _TREE_SEGMENT_LIMIT: Final = 4_000_000
@@ -242,11 +244,26 @@ class Taxonomy:
     # --- Brands ----------------------------------------------------------------------
 
     async def brands(self, tld: str, query: str, catalog_ids: str = "") -> list[dict[str, Any]]:
-        """Brand autocomplete: global, or narrowed to brands present in a category."""
+        """The brands that go with what was typed, the one typed in full first.
+
+        Vinted's own suggestions can leave that one out or put it last: "Rab" came tenth,
+        after Paco Rabanne and Peter Rabbit.
+        """
         query = query.strip()
         if not query:
             return []
 
+        brands = await self._suggested_brands(tld, query, catalog_ids)
+        if len(brands) >= _SUGGESTED_BRANDS:
+            known = {brand["id"] for brand in brands}
+            more = await self._more_brands(tld, query, catalog_ids)
+            brands += [brand for brand in more if brand["id"] not in known]
+        return sorted(brands, key=lambda brand: brand["title"].casefold() != query.casefold())
+
+    async def _suggested_brands(
+        self, tld: str, query: str, catalog_ids: str
+    ) -> list[dict[str, Any]]:
+        """Brand autocomplete: global, or narrowed to brands present in a category."""
         if catalog_ids:
             payload = await self._api_get(
                 tld,
@@ -259,7 +276,7 @@ class Taxonomy:
                 on_api_host=True,
             )
             raw = payload.get("options") if isinstance(payload, dict) else None
-            return flatten_options(raw or [])[:_MAX_BRANDS]
+            return flatten_options(raw or [])
 
         payload = await self._api_get(
             tld, urls.brands_endpoint(tld), {"keyword": query}, on_api_host=False
@@ -277,7 +294,28 @@ class Taxonomy:
             if isinstance(count := entry.get("item_count"), int):
                 brand["count"] = count
             brands.append(brand)
-        return brands[:_MAX_BRANDS]
+        return brands
+
+    async def _more_brands(self, tld: str, query: str, catalog_ids: str) -> list[dict[str, Any]]:
+        """Brands with a word that starts like `query`, from the listings found with it.
+
+        Those listings have other brands too, and the counts are of those listings only, so
+        neither is passed on. The suggestions are waiting to be shown, so this can't take long.
+        """
+        try:
+            async with asyncio.timeout(_MORE_BRANDS_TIMEOUT_S):
+                found = await self._facet(
+                    tld, "brand", catalog_ids, {"search_text": query}, can_wait=True
+                )
+        except (VintedError, TimeoutError) as exc:
+            log.info("taxonomy.more_brands_failed", tld=tld, error=repr(exc))
+            return []
+        starts = re.compile(rf"\b{re.escape(query)}", re.IGNORECASE)
+        return [
+            {"id": brand["id"], "title": brand["title"]}
+            for brand in found
+            if starts.search(brand["title"])
+        ]
 
     # --- Other filters ---------------------------------------------------------------
 
@@ -287,11 +325,22 @@ class Taxonomy:
         """The options of one filter — condition, colour, size or material."""
         if code not in FACET_CODES:
             raise ValueError(f"{code!r} is not a filter this app knows how to ask for")
-        params = {"filter_code": code}
+        return await self._facet(tld, code, catalog_ids)
+
+    async def _facet(
+        self,
+        tld: str,
+        code: str,
+        catalog_ids: str,
+        extra: dict[str, str] | None = None,
+        *,
+        can_wait: bool = False,
+    ) -> list[dict[str, Any]]:
+        params = {"filter_code": code, **(extra or {})}
         if catalog_ids:
             params["attribute_ids[catalog]"] = catalog_ids
         payload = await self._api_get(
-            tld, urls.filters_facets_endpoint(tld), params, on_api_host=True
+            tld, urls.filters_facets_endpoint(tld), params, on_api_host=True, can_wait=can_wait
         )
         raw = payload.get("options") if isinstance(payload, dict) else None
         return flatten_options(raw or [])
@@ -305,9 +354,10 @@ class Taxonomy:
         params: dict[str, str],
         *,
         on_api_host: bool,
+        can_wait: bool = False,
         _retry: bool = True,
     ) -> Any:
-        session = await self._sessions.take_turn(tld)
+        session = await self._sessions.take_turn(tld, can_wait=can_wait)
         transport = self._sessions.transport_for(session)
         if on_api_host:
             headers = hdr.catalogue_headers(
@@ -331,7 +381,9 @@ class Taxonomy:
             log.info("taxonomy.reauth", tld=tld, url=url)
             session.failed = True
             await self._sessions.rotate(tld)
-            return await self._api_get(tld, url, params, on_api_host=on_api_host, _retry=False)
+            return await self._api_get(
+                tld, url, params, on_api_host=on_api_host, can_wait=can_wait, _retry=False
+            )
 
         raise_for_status(response, tld)
         await self._sessions.merge_cookies(session, response.cookies)

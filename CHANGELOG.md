@@ -6,6 +6,13 @@ becomes the text of its GitHub release, so write it for the people running the a
 
 ## [Unreleased]
 
+### Fixed
+
+- **Brands with a short name can be found.** Typing "Rab" under Brand showed Paco Rabanne and
+  Peter Rabbit but not Rab itself. The brand you typed in full now comes first, and the list
+  can be longer than the 10 brands Vinted suggests.
+  ([#74](https://github.com/jasp-nerd/vinted-bot/issues/74))
+
 ## [2.7.1] - 2026-12-17
 
 ### Added
