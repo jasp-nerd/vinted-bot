@@ -6,6 +6,13 @@ becomes the text of its GitHub release, so write it for the people running the a
 
 ## [Unreleased]
 
+### Fixed
+
+- **The Finds page stays fast when you leave it open**
+  ([#64](https://github.com/jasp-nerd/vinted-bot/issues/64), thanks @HMD-RT). It kept every
+  new find and its photo until the browser slowed down. It now holds on to the newest ones
+  and lets go of the oldest; **Show older finds** brings those back.
+
 ## [2.6.0] - 2026-12-07
 
 ### Added
