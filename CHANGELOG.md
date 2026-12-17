@@ -6,6 +6,15 @@ becomes the text of its GitHub release, so write it for the people running the a
 
 ## [Unreleased]
 
+### Added
+
+- **See what's already on Vinted for a search**
+  ([#61](https://github.com/jasp-nerd/vinted-bot/issues/61), thanks @Valendrew). Alerts
+  only cover what's listed after you add a search. **Available now** on a search's page
+  shows what matches at this moment, cheapest first, with your own filters applied. It reads
+  one page per country site, only when you open it, and says when there may be more. After
+  Vinted refuses a request, it pauses for ten minutes, or longer if Vinted asks.
+
 ### Changed
 
 - **The speed limit covers every request to Vinted**, not just searches
@@ -14,6 +23,13 @@ becomes the text of its GitHub release, so write it for the people running the a
   top of `VINTED_BOT_MAX_SEARCHES_PER_S`, so lowering it after Vinted blocked you did less
   than it promised. Most setups won't notice. If yours makes close to 8 requests a second,
   checks come a little less often; what an alert is waiting for goes first.
+
+### Fixed
+
+- **The Finds page stays fast when you leave it open**
+  ([#64](https://github.com/jasp-nerd/vinted-bot/issues/64), thanks @HMD-RT). It kept every
+  new find and its photo until the browser slowed down. It now holds on to the newest ones
+  and lets go of the oldest; **Show older finds** brings those back.
 
 ## [2.6.0] - 2026-12-07
 

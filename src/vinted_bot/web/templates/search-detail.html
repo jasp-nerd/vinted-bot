@@ -14,6 +14,7 @@
       <input type="hidden" name="back" value="{{ url('search_detail', id=s.id) }}">
       <button class="btn btn--secondary btn--sm" type="submit">{{ ui.icon("play" if s.paused else "pause", "i-sm") }}{{ "Resume" if s.paused else "Pause" }}</button>
     </form>
+    <a class="btn btn--secondary btn--sm" href="{{ url('search_available', id=s.id) }}">{{ ui.icon("search", "i-sm") }}Available now</a>
     <a class="btn btn--secondary btn--sm" href="{{ vinted_url }}" target="_blank" rel="noopener">{{ ui.icon("external-link", "i-sm") }}Open on Vinted</a>
     <a class="btn btn--primary btn--sm" href="{{ url('search_edit', id=s.id) }}">{{ ui.icon("pencil", "i-sm") }}Edit</a>
   </div>
@@ -45,7 +46,7 @@
   <div class="feed">{% for it in items %}{{ ui.item_card(it, lazy=loop.index > 10, show_search=False) }}{% endfor %}</div>
   {% if items|length >= 24 %}<p class="t-sm" style="margin-top:16px"><a href="{{ url('home') }}?search={{ s.id }}">See all its finds</a></p>{% endif %}
   {% else %}
-  <div class="card card--pad stack"><h2 class="t-h2">No finds yet</h2><p>The first check skipped what was already on Vinted. New listings that match show up here.</p></div>
+  <div class="card card--pad stack"><h2 class="t-h2">No finds yet</h2><p>The first check skipped what was already on Vinted. New listings that match show up here. <a href="{{ url('search_available', id=s.id) }}">See what's available now</a></p></div>
   {% endif %}
 </div>
 

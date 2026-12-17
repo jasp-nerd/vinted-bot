@@ -66,6 +66,10 @@ _INVALID_TOKEN_CODES: Final = frozenset({100, "UNAUTHORIZED"})
 # The site caps this well below what you might ask for; 96 is what its own pages request.
 PER_PAGE = 96
 
+# After Vinted refuses any request, requests only someone's curiosity needs wait this long,
+# or longer if Vinted says so. Alerts have their own backoff.
+_REST_AFTER_REFUSAL_S = 600.0
+
 # A deleted listing's page answers 404; one taken down by Vinted can answer 410.
 _GONE_STATUSES: Final = frozenset({HTTPStatus.NOT_FOUND, HTTPStatus.GONE})
 
@@ -97,6 +101,13 @@ class VintedClient:
         self._sessions = sessions
         self._keep_raw = keep_raw
         self._rng = rng or random.Random()
+        # When the rest after the last refusal is over, on the monotonic clock.
+        self._rest_until = 0.0
+
+    @property
+    def rest_s(self) -> float:
+        """How much longer to leave Vinted alone after a refusal, for requests that can wait."""
+        return max(0.0, self._rest_until - time.monotonic())
 
     async def search(self, tld: str, params: dict[str, str]) -> list[Item]:
         """Return the current first page of a search, newest first.
@@ -109,6 +120,20 @@ class VintedClient:
         the session and the schedule.
         """
         return await self._search(tld, params, per_page=PER_PAGE)
+
+    async def search_now(
+        self, tld: str, params: dict[str, str], *, per_page: int = PER_PAGE
+    ) -> list[Item]:
+        """A search someone is waiting for, renewing an expired session once on the way.
+
+        A saved search leaves that to its next check, seconds later. A page has no next
+        check, and with every search paused nothing else would renew the session either.
+        """
+        try:
+            return await self._search(tld, params, per_page=per_page)
+        except AuthExpiredError:
+            await self._sessions.invalidate(tld)
+            return await self._search(tld, params, per_page=per_page)
 
     async def _search(self, tld: str, params: dict[str, str], *, per_page: int) -> list[Item]:
         query = urls.catalogue_params(params)
@@ -216,7 +241,7 @@ class VintedClient:
             )
 
         try:
-            await self._diagnostic_search(tld)
+            await self.search_now(tld, {"order": "newest_first"}, per_page=1)
         except VintedError as exc:
             problem, message = _catalog_failure(site, exc)
             return finish(
@@ -235,15 +260,6 @@ class VintedClient:
             message=f"{site} is reachable from this computer and searches work.",
         )
 
-    async def _diagnostic_search(self, tld: str) -> None:
-        """One small unfiltered search, renewing an expired session once on the way."""
-        params = {"order": "newest_first"}
-        try:
-            await self._search(tld, params, per_page=1)
-        except AuthExpiredError:
-            await self._sessions.invalidate(tld)
-            await self._search(tld, params, per_page=1)
-
     async def _request(
         self,
         tld: str,
@@ -253,6 +269,25 @@ class VintedClient:
         read: Callable[[Response], _T],
         *,
         gone_ok: bool = False,
+    ) -> _T:
+        """`_get`, remembering when Vinted refused (see `rest_s`)."""
+        try:
+            return await self._get(tld, url, style, params, read, gone_ok=gone_ok)
+        except (BlockedError, RateLimitedError) as exc:
+            asked = exc.retry_after if isinstance(exc, RateLimitedError) else None
+            rest = max(_REST_AFTER_REFUSAL_S, asked or 0.0)
+            self._rest_until = max(self._rest_until, time.monotonic() + rest)
+            raise
+
+    async def _get(
+        self,
+        tld: str,
+        url: str,
+        style: _RequestStyle,
+        params: dict[str, str] | None,
+        read: Callable[[Response], _T],
+        *,
+        gone_ok: bool,
     ) -> _T:
         """One GET through the site's session, read by `read`, with errors typed.
 

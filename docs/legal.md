@@ -35,6 +35,9 @@ The defaults keep the load small even though checks are frequent:
   started refusing at 20.
 - One request per check for each country site the search covers. No walking through pages,
   no fetching every listing's detail page.
+- A search's **Available now** page reads one page per country site, only when someone opens
+  it, and at most once a minute. After Vinted refuses any request it asks nothing for ten
+  minutes, or longer if Vinted says so.
 - A seller's public profile is read only for searches that filter on the seller (country,
   rating, reviews), only for listings that passed every other filter, and at most once a
   week per seller.

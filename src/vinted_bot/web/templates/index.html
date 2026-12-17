@@ -119,9 +119,11 @@
 <div class="feed" id="feed" aria-live="off" data-live="{{ latest_seq }}"{% if filtered %} data-filtered{% endif %}{% if show == "hidden" %} data-hidden-view{% endif %}>
   {% for it in items %}{{ ui.item_card(it, lazy=loop.index > 10) }}{% endfor %}
 </div>
-{% if more %}
-<div class="row" style="justify-content:center;margin-top:32px">
-  <button class="btn btn--secondary" type="button" data-older="{{ more }}">Show older finds</button>
+{# Hidden rather than left out: the page shows it once it lets go of its oldest cards. Sorted
+   by deal or price there is no "older" to page through. #}
+{% if sort == "newest" %}
+<div class="row" style="justify-content:center;margin-top:32px"{% if not more %} hidden{% endif %}>
+  <button class="btn btn--secondary" type="button" data-older="{{ more or '' }}">Show older finds</button>
 </div>
 {% endif %}
 {% endif %}

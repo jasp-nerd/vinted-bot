@@ -72,6 +72,28 @@
 </article>
 {%- endmacro %}
 
+{# A listing that is on Vinted but not one of the finds: it opens there, and has no menu. #}
+{% macro offer_card(it, lazy=True, show_site=False) -%}
+<article class="item">
+  <div class="item__media">
+    {% if it.photo %}
+    <img src="{{ it.photo }}" alt=""{% if lazy %} loading="lazy"{% endif %} decoding="async" referrerpolicy="no-referrer">
+    {% else %}
+    <div class="ph">{{ icon("shirt") }}</div>
+    {% endif %}
+    <a class="item__open" href="{{ it.url }}" target="_blank" rel="noopener" aria-label="{{ it.title }}, {{ it.total }} including fees. Open on Vinted"></a>
+  </div>
+  <div class="item__body">
+    <p class="item__title" title="{{ it.title }}">{{ it.title }}</p>
+    {% if it.meta %}<p class="item__meta">{{ it.meta }}</p>{% endif %}
+    <div class="item__prices">
+      <span class="item__base"><span>{{ it.price }}</span>{% if show_site %}<span>{{ it.site }}</span>{% endif %}</span>
+      <span class="item__total">{{ it.total }} <small>incl. fees</small>{{ icon("shield-check") }}</span>
+    </div>
+  </div>
+</article>
+{%- endmacro %}
+
 {% macro spark(points, w=120, h=32, cls="") -%}
 {%- set lo = points|min -%}{%- set hi = points|max -%}{%- set span = (hi - lo) or 1 -%}
 {%- set n = points|length -%}
