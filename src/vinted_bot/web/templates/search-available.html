@@ -33,7 +33,7 @@
   {% for it in found["items"] %}{{ ui.offer_card(it, lazy=loop.index > 10, show_site=sites|length > 1) }}{% endfor %}
 </div>
 {% else %}
-<div class="card card--pad stack"><h2 class="t-h2">Nothing matches right now</h2><p>{% if found.seen %}Vinted has listings for this search, but your filters leave out every one this page read.{% else %}Vinted has nothing for this search at the moment.{% endif %}{% if query.active %} You'll get an alert when something new turns up.{% else %} This search is paused, so resume it to hear about new ones.{% endif %}</p></div>
+<div class="card card--pad stack"><h2 class="t-h2">Nothing matches right now</h2><p>{% if found.seen %}Vinted has listings for this search, but your filters leave out every one this page read.{% else %}Vinted has nothing for this search at the moment.{% endif %}{% if not query.paused %} You'll get an alert when something new turns up.{% else %} This search is paused, so resume it to hear about new ones.{% endif %}</p></div>
 {% endif %}
 {% if found.removed %}
 <div class="card card--pad" style="margin-top:24px;max-width:420px">

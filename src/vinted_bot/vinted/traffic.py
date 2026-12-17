@@ -13,6 +13,8 @@ import heapq
 import itertools
 import time
 
+from vinted_bot.vinted.errors import RestingError
+
 # What an alert or a whole site is waiting for goes before searches that asked up to this
 # much earlier. In one plain line, a search needing ten seller lookups would queue behind
 # every other search ten times before its alert could leave. A head start rather than a
@@ -34,10 +36,18 @@ class Traffic:
         self._timer: asyncio.TimerHandle | None = None
         self._rest_until = 0.0
 
-    async def turn(self, *, ahead: bool = False) -> None:
-        """Return when one request may be sent."""
-        if not self._gap_s:
-            return
+    async def turn(self, *, ahead: bool = False, can_wait: bool = False) -> None:
+        """Return when one request may be sent.
+
+        One that `can_wait` raises `RestingError` instead if Vinted refused something
+        lately, also when that happened while it stood in line.
+        """
+        if self._gap_s:
+            await self._stand_in_line(ahead)
+        if can_wait and (rest_s := self.rest_s):
+            raise RestingError(rest_s)
+
+    async def _stand_in_line(self, ahead: bool) -> None:
         loop = asyncio.get_running_loop()
         turn: asyncio.Future[None] = loop.create_future()
         asked = loop.time() - (_HEAD_START_S if ahead else 0.0)

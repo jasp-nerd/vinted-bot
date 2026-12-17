@@ -149,10 +149,15 @@ def limited(transport: ScriptedTransport) -> Traffic:
     return transport.traffic
 
 
-async def test_searches_leave_no_faster_than_the_limit_even_after_a_slow_homepage(
-    db: Database, transport: ScriptedTransport, limited: Traffic
+@pytest.mark.parametrize("replaced_while_waiting", [False, True])
+async def test_a_slow_homepage_does_not_let_searches_leave_at_once(
+    db: Database,
+    transport: ScriptedTransport,
+    limited: Traffic,
+    monkeypatch: pytest.MonkeyPatch,
+    replaced_while_waiting: bool,
 ) -> None:
-    """Turns taken while the first session is still being made would all be used at once."""
+    """Turns taken while a session is being made would all be used the moment it is there."""
     sent: list[float] = []
     answer = transport._next_response
 
@@ -163,16 +168,24 @@ async def test_searches_leave_no_faster_than_the_limit_even_after_a_slow_homepag
         if "/svc-" in url:
             sent.append(time.monotonic())
         else:
-            await asyncio.sleep(6 / PER_S)
+            await asyncio.sleep(10 / PER_S)
         response = answer(url)
         return response, response.cookies
 
-    transport._answer = slow_homepage  # type: ignore[method-assign]
-    client = VintedClient(None, SessionManager(db, transport, traffic=limited))
+    monkeypatch.setattr(transport, "_answer", slow_homepage)
+    sessions = SessionManager(db, transport, traffic=limited)
+    client = VintedClient(None, sessions)
+    if replaced_while_waiting:
+        await sessions.get("fr")
+    searches = [asyncio.create_task(client.search("fr", {"search_text": str(n)})) for n in range(5)]
+    if replaced_while_waiting:
+        await asyncio.sleep(0)
+        (await sessions.get("fr")).failed = True
+        await sessions.discard("fr")
 
-    await asyncio.gather(*(client.search("fr", {"search_text": str(n)}) for n in range(5)))
+    await asyncio.gather(*searches)
 
-    assert sent[-1] - sent[0] >= 4 / PER_S * 0.9
+    assert sent[-1] - sent[-4] >= 3 / PER_S * 0.9
 
 
 async def test_a_search_that_waited_leaves_with_the_session_of_that_moment(

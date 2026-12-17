@@ -47,9 +47,11 @@ def site_params(query: Query, site: str, per_euro: Mapping[str, Decimal]) -> dic
         return params
     currency = site_currency(site)
     minimum = rates.convert(query.min_total_price, site_currency(query.tld), currency, per_euro)
-    fixed = rates.convert(_FEE_FIXED_EUR, "EUR", currency, per_euro)
-    if minimum is None or fixed is None:
+    if minimum is None:
         return params
+    # Rates are only fetched for searches across currencies. Without one, starting up to
+    # the fixed part too high beats a page of listings far below the minimum.
+    fixed = rates.convert(_FEE_FIXED_EUR, "EUR", currency, per_euro) or Decimal(0)
     before_fee = ((minimum - fixed) / (1 + _FEE_SHARE)).quantize(Decimal("0.01"), ROUND_DOWN)
     own = Decimal(urls.normalise_price(params.get("price_from", "")) or 0)
     params["price_from"] = format(max(own, before_fee, Decimal(0)), "f")

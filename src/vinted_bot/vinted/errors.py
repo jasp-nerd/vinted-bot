@@ -45,6 +45,14 @@ class RateLimitedError(VintedError):
         super().__init__(f"rate limited{wait}", status_code=429)
 
 
+class RestingError(VintedError):
+    """Not sent: Vinted refused a request lately, and this one can wait."""
+
+    def __init__(self, rest_s: float) -> None:
+        self.rest_s = rest_s
+        super().__init__(f"resting for another {rest_s:.0f}s")
+
+
 class MalformedResponseError(VintedError):
     """A 200 that is not the catalog payload we expect.
 

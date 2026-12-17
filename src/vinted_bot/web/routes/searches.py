@@ -19,9 +19,8 @@ from fastapi.responses import Response
 from vinted_bot.db.repo import DuplicateSearchError, Query
 from vinted_bot.engine import health, validation
 from vinted_bot.engine.validation import InvalidInputError
-from vinted_bot.vinted.errors import VintedError
+from vinted_bot.vinted.errors import RestingError, VintedError
 from vinted_bot.web import available, core, data, forms, security, views
-from vinted_bot.web.preview import RestingError
 
 router = APIRouter()
 

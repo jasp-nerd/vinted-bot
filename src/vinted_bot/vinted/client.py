@@ -116,7 +116,12 @@ class VintedClient:
         return await self._search(tld, params, per_page=PER_PAGE)
 
     async def search_now(
-        self, tld: str, params: dict[str, str], *, per_page: int = PER_PAGE
+        self,
+        tld: str,
+        params: dict[str, str],
+        *,
+        per_page: int = PER_PAGE,
+        can_wait: bool = False,
     ) -> list[Item]:
         """A search someone is waiting for, renewing an expired session once on the way.
 
@@ -124,15 +129,22 @@ class VintedClient:
         check, and with every search paused nothing else would renew the session either.
         """
         try:
-            return await self._search(tld, params, per_page=per_page)
+            return await self._search(tld, params, per_page=per_page, can_wait=can_wait)
         except AuthExpiredError:
             await self._sessions.invalidate(tld)
-            return await self._search(tld, params, per_page=per_page)
+            return await self._search(tld, params, per_page=per_page, can_wait=can_wait)
 
-    async def _search(self, tld: str, params: dict[str, str], *, per_page: int) -> list[Item]:
+    async def _search(
+        self, tld: str, params: dict[str, str], *, per_page: int, can_wait: bool = False
+    ) -> list[Item]:
         query = {**urls.catalogue_params(params), "per_page": str(per_page)}
         return await self._request(
-            tld, urls.catalog_endpoint(tld), "catalogue", query, self._read_items(tld)
+            tld,
+            urls.catalog_endpoint(tld),
+            "catalogue",
+            query,
+            self._read_items(tld),
+            can_wait=can_wait,
         )
 
     async def seller(self, tld: str, seller_id: int) -> SellerProfile | None:
@@ -270,15 +282,16 @@ class VintedClient:
         *,
         gone_ok: bool = False,
         ahead: bool = False,
+        can_wait: bool = False,
     ) -> _T:
         """One GET through the site's session, read by `read`, with errors typed.
 
         `gone_ok` lets 404 and 410 through to `read` for callers to whom "not there" is
-        an answer; `ahead` is for what an alert waits for (see `Traffic`). A refusal marks
-        the session as failed, so that replacing it is not mistaken for a replacement
-        already done.
+        an answer; `ahead` is for what an alert waits for and `can_wait` for what nothing
+        does (see `Traffic`). A refusal marks the session as failed, so that replacing it
+        is not mistaken for a replacement already done.
         """
-        session = await self._sessions.take_turn(tld, ahead=ahead)
+        session = await self._sessions.take_turn(tld, ahead=ahead, can_wait=can_wait)
         transport = self._transport or self._sessions.transport_for(session)
         if style == "catalogue":
             headers = hdr.catalogue_headers(

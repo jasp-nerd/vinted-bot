@@ -19,6 +19,7 @@ from decimal import Decimal
 from vinted_bot.db.repo import Query
 from vinted_bot.engine import filters
 from vinted_bot.vinted.client import VintedClient
+from vinted_bot.vinted.errors import RestingError
 from vinted_bot.vinted.models import Item
 
 CACHE_TTL_S = 60.0
@@ -39,14 +40,6 @@ class TooSoonError(Exception):
     def __init__(self, wait_s: float) -> None:
         super().__init__(f"try again in {wait_s:.1f}s")
         self.wait_s = wait_s
-
-
-class RestingError(Exception):
-    """Vinted refused a request lately, so nothing is asked that can wait."""
-
-    def __init__(self, rest_s: float) -> None:
-        super().__init__(f"resting for another {rest_s:.0f}s")
-        self.rest_s = rest_s
 
 
 @dataclass(frozen=True, slots=True)
@@ -77,7 +70,7 @@ class PreviewService:
             wait = self._last_live + MIN_GAP_S - time.monotonic()
             if wait > 0:
                 raise TooSoonError(wait)
-            return await self._ask(tld, params)
+            return await self._ask(tld, params, can_wait=False)
 
     async def pages(self, searches: Sequence[tuple[str, dict[str, str]]]) -> list[list[Item]]:
         """The first page of each (site, parameters), in order, for a page someone opened.
@@ -106,7 +99,7 @@ class PreviewService:
 
     async def _page(self, tld: str, params: dict[str, str]) -> list[Item]:
         cached = self._cached(tld, params)
-        return cached if cached is not None else await self._ask(tld, params)
+        return cached if cached is not None else await self._ask(tld, params, can_wait=True)
 
     def _cached(self, tld: str, params: dict[str, str]) -> list[Item] | None:
         kept = self._cache.get(_key(tld, params))
@@ -114,9 +107,9 @@ class PreviewService:
             return None
         return kept[1]
 
-    async def _ask(self, tld: str, params: dict[str, str]) -> list[Item]:
+    async def _ask(self, tld: str, params: dict[str, str], *, can_wait: bool) -> list[Item]:
         self._last_live = time.monotonic()
-        items = await self._client.search_now(tld, params)
+        items = await self._client.search_now(tld, params, can_wait=can_wait)
         key = _key(tld, params)
         self._cache[key] = (time.monotonic(), items)
         self._cache.move_to_end(key)

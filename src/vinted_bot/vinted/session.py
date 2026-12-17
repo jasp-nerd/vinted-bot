@@ -209,16 +209,18 @@ class SessionManager:
         await self._db.execute("DELETE FROM sessions WHERE tld = ?", (tld,))
         return current
 
-    async def take_turn(self, tld: str, *, ahead: bool = False) -> Session:
-        """The site's session, returned when one request may be sent with it.
+    async def take_turn(self, tld: str, *, ahead: bool = False, can_wait: bool = False) -> Session:
+        """The site's session, returned when one request may be sent with it (see `Traffic`).
 
-        A missing session is made before waiting, so turns don't pass while the homepage
-        loads and then all leave at once. It is read again afterwards, because the one
-        that was current may have been replaced during the wait.
+        The session current after the wait is the one to use. If it was dropped meanwhile,
+        the turn is given up and the line joined again once there is a new one: turns kept
+        while a homepage loads would all be used in the same instant.
         """
-        await self.get(tld)
-        await self.traffic.turn(ahead=ahead)
-        return await self.get(tld)
+        while True:
+            await self.get(tld)
+            await self.traffic.turn(ahead=ahead, can_wait=can_wait)
+            if (session := self._usable(self._cache.get(tld))) is not None:
+                return session
 
     async def bootstrap(self, tld: str) -> Session:
         """Load the site's homepage the way a browser would, and keep what it sets."""

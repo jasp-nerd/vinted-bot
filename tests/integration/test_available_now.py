@@ -17,11 +17,12 @@ from vinted_bot.config import Settings
 from vinted_bot.db import Database
 from vinted_bot.db.repo import Repo
 from vinted_bot.vinted.client import PER_PAGE, VintedClient
-from vinted_bot.vinted.errors import RateLimitedError
+from vinted_bot.vinted.errors import RateLimitedError, RestingError
 from vinted_bot.vinted.session import SessionManager
+from vinted_bot.vinted.traffic import Traffic
 from vinted_bot.web import preview
 from vinted_bot.web.available import site_params
-from vinted_bot.web.preview import PreviewService, RestingError
+from vinted_bot.web.preview import PreviewService
 from vinted_bot.web.server import create_app
 
 MakeItem = Callable[..., dict[str, Any]]
@@ -179,6 +180,18 @@ async def test_a_page_with_room_left_does_not(
     assert "There may be more on Vinted" not in _open(dashboard, query_id)
 
 
+@pytest.mark.parametrize("paused", [True, False])
+async def test_an_empty_page_says_whether_alerts_will_follow(
+    dashboard: TestClient, repo: Repo, paused: bool
+) -> None:
+    query_id = await _search(repo)
+    await repo.set_paused(query_id, paused)
+
+    page = _open(dashboard, query_id)
+
+    assert ("This search is paused" in page, "You'll get an alert" in page) == (paused, not paused)
+
+
 async def test_it_says_which_filters_it_did_not_apply(
     dashboard: TestClient, repo: Repo, transport: ScriptedTransport, make_item: MakeItem
 ) -> None:
@@ -215,9 +228,25 @@ async def test_a_minimum_is_converted_for_a_site_with_another_currency(repo: Rep
     query = await repo.get_query(await _search(repo, min_total_price=Decimal(20)))
     assert query is not None
 
-    # 16 pounds, less 0.56 and then 5%. Without a rate there is nothing to go by.
+    # 16 pounds, less 0.56 and then 5%. Without a rate there is no telling what 20 euros are.
     assert site_params(query, "co.uk", {"GBP": Decimal("0.8")})["price_from"] == "14.70"
     assert "price_from" not in site_params(query, "co.uk", {})
+
+
+async def test_a_search_on_one_foreign_site_needs_no_rate_for_its_minimum(repo: Repo) -> None:
+    """Rates are only fetched for searches across currencies, so this one may have none."""
+    query_id = await repo.add_query(
+        name="Nike",
+        url="https://www.vinted.co.uk/catalog?search_text=nike",
+        tld="co.uk",
+        params={"search_text": "nike"},
+        poll_interval_s=60,
+        min_total_price=Decimal(21),
+    )
+    query = await repo.get_query(query_id)
+    assert query is not None
+
+    assert site_params(query, "co.uk", {})["price_from"] == "20.00"
 
 
 async def test_a_lowest_price_stored_with_a_comma_is_understood(
@@ -323,6 +352,22 @@ async def test_a_refusal_while_it_waits_its_turn_stops_it(
     with pytest.raises(RestingError):
         await opened
     assert len(_searches_sent(transport)) == 1
+
+
+async def test_a_refusal_by_one_site_stops_the_others_still_in_line(
+    db: Database, transport: ScriptedTransport
+) -> None:
+    transport.traffic = Traffic(20)
+    vinted = VintedClient(None, SessionManager(db, transport, traffic=transport.traffic))
+    for site in ("fr", "be"):
+        await vinted.search(site, {"search_text": "nike"})
+    asked = len(_searches_sent(transport))
+    transport.queue_status(429)
+
+    with pytest.raises(RestingError):
+        await PreviewService(vinted).pages([("fr", {}), ("be", {})])
+
+    assert len(_searches_sent(transport)) == asked + 1
 
 
 async def test_trying_again_asks_only_the_site_that_failed(
