@@ -21,6 +21,8 @@ becomes the text of its GitHub release, so write it for the people running the a
   ([#64](https://github.com/jasp-nerd/vinted-bot/issues/64), thanks @HMD-RT). It kept every
   new find and its photo until the browser slowed down. It now holds on to the newest ones
   and lets go of the oldest; **Show older finds** brings those back.
+- **Finds sorted by price or deal stay sorted.** New finds used to land on top whatever
+  they cost. They still pop up as they come in; reload the page to see them in place.
 
 ## [2.6.0] - 2026-12-07
 

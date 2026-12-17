@@ -1704,3 +1704,12 @@ async def test_finds_sorted_by_price_have_no_older_button(client: TestClient, re
     await _found(repo, await _search(repo), _item(1))
 
     assert "data-older" not in client.get("/?sort=cheap").text
+
+
+async def test_new_finds_do_not_land_on_top_of_a_sorted_page(
+    client: TestClient, repo: Repo
+) -> None:
+    await _found(repo, await _search(repo), _item(1))
+
+    assert "data-still" not in client.get("/").text
+    assert "data-still" in client.get("/?sort=cheap").text
