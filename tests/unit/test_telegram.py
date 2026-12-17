@@ -288,6 +288,15 @@ async def test_a_normal_listing_is_not_silenced() -> None:
     assert "disable_notification" not in recorder.payload()
 
 
+@pytest.mark.parametrize("says", ["message thread not found", "TOPIC_CLOSED"])
+async def test_an_alert_for_a_closed_topic_goes_to_the_main_chat(says: str) -> None:
+    """Telegram's refusal counted as a bad message, so the alert was given up on."""
+    recorder = Recorder(bad_request(f"Bad Request: {says}"))
+    result = await sender(recorder, thread_id="42").send([notification(1)])
+    assert "message_thread_id" not in recorder.payload(1)
+    assert (result.delivered, result.thread_problem is not None) == ([1], True)
+
+
 @pytest.mark.parametrize("key", ["message_thread_id", "thread_id"])
 async def test_forum_topics_are_supported(key: str) -> None:
     recorder = Recorder()

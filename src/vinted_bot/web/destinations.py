@@ -246,15 +246,19 @@ def _set_or_drop(config: dict[str, Any], key: str, value: Any) -> None:
         config[key] = value
 
 
-def _thread_id(raw: str) -> str | None:
-    return validation.parse_thread_id(raw)
+def _thread(form: Mapping[str, Any], updated: dict[str, Any]) -> None:
+    before = updated.get("thread_id")
+    _set_or_drop(updated, "thread_id", validation.parse_thread_id(_field(form, "thread_id")))
+    if updated.get("thread_id") != before:
+        # Whatever was wrong was wrong with the old one.
+        updated.pop("thread_problem", None)
 
 
 def _telegram_options(form: Mapping[str, Any], updated: dict[str, Any]) -> None:
     updated["style"] = "gallery" if _field(form, "style") == "gallery" else "photo"
     updated["silent"] = bool(_field(form, "silent"))
     before = updated.pop("message_thread_id", None) or updated.get("thread_id")
-    _set_or_drop(updated, "thread_id", _thread_id(_field(form, "thread_id")))
+    _thread(form, updated)
     if updated.get("thread_id") != before:
         # The topic's name was the old topic's.
         updated.pop("topic_title", None)
@@ -275,7 +279,7 @@ def _discord_options(form: Mapping[str, Any], updated: dict[str, Any]) -> None:
     updated["style"] = "compact" if _field(form, "style") == "compact" else "card"
     updated["silent"] = bool(_field(form, "silent"))
     _set_or_drop(updated, "mention", discord_mention(_field(form, "mention")))
-    _set_or_drop(updated, "thread_id", _thread_id(_field(form, "thread_id")))
+    _thread(form, updated)
     _set_or_drop(updated, "username", _field(form, "username")[:80])
     avatar = _field(form, "avatar_url")
     if avatar and not avatar.startswith("https://"):
@@ -347,7 +351,7 @@ def check(kind: str, config: dict[str, Any], http: httpx.AsyncClient) -> None:
         build_sender(
             Destination(id=0, kind=kind, name=kind, config=config),
             http,
-            telegram_token=None,
+            bot_token=None,
             dashboard_url=None,
         )
     except SenderConfigError as exc:

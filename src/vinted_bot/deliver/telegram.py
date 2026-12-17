@@ -81,6 +81,10 @@ _PERMANENT_MARKERS = (
     "have no rights to send",
 )
 
+# What Telegram says when a group no longer has that topic, or closed it.
+_TOPIC_MARKERS = ("message thread not found", "topic_closed", "topic_deleted")
+_TOPIC_PROBLEM = "That topic is closed or no longer there. Reopen it or pick another."
+
 # What Telegram says when it could not fetch or use the photo URL we gave it.
 _PHOTO_MARKERS = (
     "wrong file identifier",
@@ -515,6 +519,7 @@ class TelegramSender:
         ]
         delivered: list[int] = []
         refs: dict[int, str] = {}
+        problem: str | None = None
 
         for index, notification in enumerate(individually):
             # Each listing's page is read just before it is sent, so the first alert does
@@ -525,6 +530,7 @@ class TelegramSender:
                 shown=self._shown,
             )
             result = await self._send_listing(listing, topic)
+            problem = result.thread_problem or problem
             if not result.delivered:
                 # Whatever was not attempted goes back in the queue; the listing that
                 # failed goes back only if the failure was the retryable kind.
@@ -537,6 +543,7 @@ class TelegramSender:
                     permanent_error=result.permanent_error,
                     error=result.error,
                     refs=refs,
+                    thread_problem=problem,
                 )
             delivered.extend(result.delivered)
             refs.update(result.refs)
@@ -544,6 +551,7 @@ class TelegramSender:
         if overflow:
             method, params = digest_call(overflow, self._in_topic(topic))
             result = await self._post(method, params, [listing.outbox_id for listing in overflow])
+            problem = result.thread_problem or problem
             if not result.delivered:
                 return SendResult(
                     delivered=delivered,
@@ -553,12 +561,13 @@ class TelegramSender:
                     permanent_error=result.permanent_error,
                     error=result.error,
                     refs=refs,
+                    thread_problem=problem,
                 )
             # No refs from a digest: one message about several listings has no single
             # alert for a verdict to redraw.
             delivered.extend(result.delivered)
 
-        return SendResult(delivered=delivered, refs=refs)
+        return SendResult(delivered=delivered, refs=refs, thread_problem=problem)
 
     async def edit(self, notification: PendingNotification) -> SendResult:
         """Redraw a sent alert with what is known now: the AI's verdict."""
@@ -623,6 +632,17 @@ class TelegramSender:
     async def _call(
         self, method: str, params: dict[str, Any], outbox_ids: list[int]
     ) -> tuple[SendResult, str]:
+        result, description = await self._ask(method, params, outbox_ids)
+        if "message_thread_id" not in params or not _is_topic_problem(description):
+            return result, description
+        log.warning("telegram.topic_closed", description=description)
+        params = {key: value for key, value in params.items() if key != "message_thread_id"}
+        result, description = await self._ask(method, params, outbox_ids)
+        return dataclasses.replace(result, thread_problem=_TOPIC_PROBLEM), description
+
+    async def _ask(
+        self, method: str, params: dict[str, Any], outbox_ids: list[int]
+    ) -> tuple[SendResult, str]:
         await self._bucket.acquire()
         if self._bot_bucket is not None:
             await self._bot_bucket.acquire()
@@ -650,7 +670,7 @@ class TelegramSender:
             self._options = dataclasses.replace(self._options, chat_id=moved_to)
             if self._on_chat_moved is not None:
                 await self._on_chat_moved(old, moved_to)
-            return await self._call(method, {**params, "chat_id": moved_to}, outbox_ids)
+            return await self._ask(method, {**params, "chat_id": moved_to}, outbox_ids)
 
         if retry_after is not None:
             log.warning("telegram.rate_limited", retry_after_s=retry_after)
@@ -693,6 +713,11 @@ def _say_if_rejected(result: SendResult, method: str, description: str) -> None:
     """Report a request Telegram refused, once every simpler form of it was refused too."""
     if _rejected(result):
         log.error("telegram.rejected_payload", method=method, error=description)
+
+
+def _is_topic_problem(description: str) -> bool:
+    lowered = description.lower()
+    return any(marker in lowered for marker in _TOPIC_MARKERS)
 
 
 def _is_photo_problem(description: str) -> bool:

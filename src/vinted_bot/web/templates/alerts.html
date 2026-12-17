@@ -1,5 +1,15 @@
 {% extends "base.html" %}
 {% block title %}Alerts{% endblock %}
+{% macro discord_token(label) -%}
+<div class="field" data-token="/destinations/discord/token">
+  <label class="label" for="dc-token">{{ label }}</label>
+  <div class="row token-row">
+    <input class="input grow" id="dc-token" name="discord_token" type="text" autocomplete="off" autocapitalize="off" spellcheck="false">
+    <button class="btn btn--secondary" type="button" data-token-save>Check and save</button>
+  </div>
+  <p class="help" data-token-help>We check it with Discord, then keep it on this computer. Anyone with it can post as your bot, so keep it to yourself.</p>
+</div>
+{%- endmacro %}
 {% block content %}
 <div class="page-head">
   <div class="page-head__text">
@@ -33,6 +43,9 @@
       {% else %}
       <p class="t-sm" style="padding-bottom:4px">{{ dd.detail }}</p>
       {% endif %}
+      {% for problem, whose in dd.closed.items() %}
+      <div class="notice notice--sun" style="margin-bottom:6px">{{ ui.icon("triangle-alert") }}<div><p><strong>Alerts for {{ whose|join(", ") }} come to the main channel for now.</strong></p><p>{{ problem }}</p></div></div>
+      {% endfor %}
       <details class="dest__opts" data-collapse-sm open>
       <summary>{{ ui.icon("chevron-right", "i-sm") }}<span>Options</span><small class="t-sm">Name, what to send, sound{% if dd.kind == "discord" %}, look and pings{% elif dd.kind == "telegram" %}, look{% elif dd.kind == "ntfy" %}, priority and server{% elif dd.kind == "webhook" %}, headers{% endif %}</small></summary>
       <div class="rows">
@@ -68,7 +81,7 @@
         <div class="set set--stack"><div class="set__text"><span class="t-h3">Ping someone</span><span class="t-sm">Type @everyone to buzz phones even when the server is muted, a role's ID number, or user: and a person's ID number for just them (Discord can't look names up for webhooks). Copy an ID by turning on Developer Mode, then right-clicking the role or person.</span></div><div class="field"><input class="input" style="max-width:260px;min-height:38px" type="text" name="mention" value="{% if dd.opts.mention.startswith('<@&') %}{{ dd.opts.mention[3:-1] }}{% elif dd.opts.mention.startswith('<@') %}user:{{ dd.opts.mention[2:-1]|replace('!', '') }}{% else %}{{ dd.opts.mention }}{% endif %}" placeholder="@everyone, 1234567890 or user:1234567890" aria-label="Who to ping"><p class="help help--error" data-error-for="mention" hidden></p></div></div>
         <div class="set"><div class="set__text"><span class="t-h3" id="sl-{{ dd.id }}">Never buzz</span><span class="t-sm">Every alert arrives without a notification sound, pings included.</span></div><label class="switch"><input type="checkbox" name="silent" value="1"{% if dd.opts.silent %} checked{% endif %} aria-labelledby="sl-{{ dd.id }}"></label></div>
         <details class="adv"><summary>{{ ui.icon("chevron-right") }}Thread, name and picture</summary><div class="stack">
-          <div class="field"><label class="label" for="th-{{ dd.id }}">Thread ID <small>optional, to post inside a thread or forum post</small></label><input class="input num" id="th-{{ dd.id }}" name="thread_id" type="text" inputmode="numeric" value="{{ dd.opts.thread_id }}" style="max-width:260px;min-height:38px"><p class="help help--error" data-error-for="thread_id" hidden></p></div>
+          <div class="field"><label class="label" for="th-{{ dd.id }}">Thread <small>optional, a link or ID, to post inside a thread or forum post</small></label><input class="input" id="th-{{ dd.id }}" name="thread_id" type="text" value="{{ dd.opts.thread_id }}" style="min-height:38px"><p class="help help--error" data-error-for="thread_id" hidden></p></div>
           <div class="field"><label class="label" for="un-{{ dd.id }}">Name it posts as <small>optional</small></label><input class="input" id="un-{{ dd.id }}" name="username" type="text" maxlength="80" value="{{ dd.opts.username }}" placeholder="vinted-bot" style="max-width:260px;min-height:38px"></div>
           <div class="field"><label class="label" for="av-{{ dd.id }}">Picture <small>optional, an https:// image address</small></label><input class="input" id="av-{{ dd.id }}" name="avatar_url" type="text" inputmode="url" value="{{ dd.opts.avatar_url }}" placeholder="https://" style="min-height:38px"><p class="help help--error" data-error-for="avatar_url" hidden></p></div>
         </div></details>
@@ -120,13 +133,13 @@
       <p class="t-sm">Its token comes from <span class="code">VINTED_BOT_TELEGRAM_BOT_TOKEN</span> in this copy's environment, so it's changed there, not here. With Docker that's the <span class="code">environment:</span> section of docker-compose.yml (then <span class="code">docker compose up -d</span>), or the app's settings in a NAS app store.</p>
       {% else %}
       <p class="t-sm">Every Telegram place sends through this bot. {% if telegram.configured %}To use another bot, paste its token from BotFather.{% else %}Paste the token BotFather gave you: open <a href="https://t.me/BotFather" target="_blank" rel="noopener">@BotFather</a>, send <span class="code">/mybots</span>, pick your bot, then <b>API Token</b>.{% endif %}</p>
-      <div class="field" data-tg-token>
+      <div class="field" data-token="/destinations/telegram/token">
         <label class="label" for="tg-token-card">{{ "New bot token" if telegram.configured else "Bot token" }}</label>
         <div class="row token-row">
           <input class="input grow" id="tg-token-card" name="telegram_token" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="123456789:AAH4k…">
-          <button class="btn btn--secondary" type="button" data-tg-token-save>Check and save</button>
+          <button class="btn btn--secondary" type="button" data-token-save>Check and save</button>
         </div>
-        <p class="help" data-tg-token-help>We check it with Telegram, then keep it on this computer.</p>
+        <p class="help" data-token-help>We check it with Telegram, then keep it on this computer.</p>
       </div>
       {% endif %}
     </div>
@@ -134,6 +147,43 @@
     <div class="dest__foot">
       <span class="grow"></span>
       <button class="btn btn--ghost btn--sm" type="button" data-confirm="remove-bot" data-action="/destinations/telegram/token/remove">{{ ui.icon("trash-2", "i-sm") }}Remove the bot</button>
+    </div>
+    {% endif %}
+  </article>
+  {% endif %}
+
+  {% if discord.bot or dests|selectattr("kind", "equalto", "discord")|list %}
+  <article class="card dest" id="discord-bot" aria-labelledby="dest-dc-bot">
+    <div class="dest__head">
+      <span class="dest__logo dest__logo--discord">{{ ui.icon("message-circle") }}</span>
+      <div class="dest__name"><b id="dest-dc-bot">Discord bot</b><small>{{ discord.bot.name if discord.bot else "Optional, for a channel per search" }}</small></div>
+      {% if discord.rejected %}<span class="badge badge--bad">{{ ui.icon("circle-alert") }}Not accepted</span>{% elif discord.servers %}<span class="badge badge--ok">{{ ui.icon("check") }}Ready</span>{% elif discord.servers is not none %}<span class="badge badge--warn">{{ ui.icon("triangle-alert") }}Not in a server yet</span>{% elif discord.bot %}<span class="badge badge--warn">{{ ui.icon("triangle-alert") }}Couldn't check</span>{% endif %}
+    </div>
+    <div class="dest__body stack">
+      {% if not discord.bot %}
+      <p class="t-sm">A webhook posts to one channel and its threads. Want each search in a channel of its own? A bot can post anywhere in your server. You make one once, it's free, and your webhook stays the main channel. It takes about 5 minutes, and you need to be allowed to manage the server.</p>
+      <details class="adv"><summary>{{ ui.icon("chevron-right") }}Set up a bot</summary><div class="stack">
+        <ol class="steps-list">
+          <li><span>Open <a href="https://discord.com/developers/applications" target="_blank" rel="noopener">Discord's developer page</a> and sign in. Pick <b>New Application</b>, give it a name like <b>My Vinted alerts</b> (alerts show that name) and create it.</span></li>
+          <li><span>Open <b>Bot</b> in the menu on the left, pick <b>Reset Token</b> (Discord may ask for your password), then <b>Copy</b>.</span></li>
+          <li><span>Paste it here. Next, we give you the link that adds the bot to your server.</span></li>
+        </ol>
+        {{ discord_token("Bot token") }}
+      </div></details>
+      {% else %}
+      {% if discord.rejected %}<div class="notice notice--danger">{{ ui.icon("circle-alert") }}<div><p><strong>Discord doesn't accept this bot's token anymore.</strong></p><p>Pick Reset Token on the bot's page at Discord and paste the new one below.</p></div></div>
+      {% elif discord.servers %}<p class="t-sm">In {{ discord.servers|join(", ") }}. Open a search, tick your Discord place under "Where alerts go" and paste a link to any channel or thread. For a private channel, add the bot in that channel's settings first, under Permissions.</p>
+      {% elif discord.servers is not none %}<p class="t-sm">One more step: add it to your server. Discord asks which one.</p>
+      {% else %}<p class="t-sm">Couldn't reach Discord just now to check this bot.</p>{% endif %}
+      {% if not discord.rejected %}<div><a class="btn {{ 'btn--secondary btn--sm' if discord.servers else 'btn--primary' }}" href="{{ discord.invite }}" target="_blank" rel="noopener" data-reload-after>{{ ui.icon("plus", "i-sm") }}{{ "Add it to another server" if discord.servers else "Add it to my server" }}</a></div>{% endif %}
+      {% if discord.rejected %}{{ discord_token("New bot token") }}{% else %}
+      <details class="adv"><summary>{{ ui.icon("chevron-right") }}Replace the token</summary><div class="stack">{{ discord_token("New bot token") }}</div></details>{% endif %}
+      {% endif %}
+    </div>
+    {% if discord.bot %}
+    <div class="dest__foot">
+      <span class="grow"></span>
+      <button class="btn btn--ghost btn--sm" type="button" data-confirm="remove-discord-bot" data-action="/destinations/discord/token/remove">{{ ui.icon("trash-2", "i-sm") }}Remove the bot</button>
     </div>
     {% endif %}
   </article>
@@ -178,6 +228,14 @@
     <div class="modal__foot"><button class="btn btn--secondary" type="button" data-close>Cancel</button><button class="btn btn--primary" type="submit">Save and send a test</button></div>
   </form>
 </dialog>
+<dialog class="modal" id="remove-discord-bot" aria-labelledby="rdb-title">
+  <form method="post" data-confirm-form>
+    <div class="modal__head"><h2 class="t-h2" id="rdb-title">Remove the Discord bot?</h2><button class="btn btn--icon" type="button" data-close aria-label="Close">{{ ui.icon("x") }}</button></div>
+    <div class="modal__body"><p>vinted-bot forgets its token. Searches with a channel of their own send to the place's main channel instead. The bot itself stays in your server until you remove it there.</p></div>
+    <div class="modal__foot"><button class="btn btn--secondary" type="button" data-close>Keep it</button><button class="btn btn--danger" type="submit">Remove</button></div>
+  </form>
+</dialog>
+
 <dialog class="modal" id="remove-bot" aria-labelledby="rb-title">
   <form method="post" data-confirm-form>
     <div class="modal__head"><h2 class="t-h2" id="rb-title">Remove the Telegram bot?</h2><button class="btn btn--icon" type="button" data-close aria-label="Close">{{ ui.icon("x") }}</button></div>

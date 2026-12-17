@@ -17,7 +17,7 @@ from vinted_bot import managed
 from vinted_bot.botctl.telegram_bot import claim_pairing, create_pairing
 from vinted_bot.config import Settings
 from vinted_bot.db import Database
-from vinted_bot.db.repo import STATUS_NOTICES_KEEP, Query, Repo
+from vinted_bot.db.repo import STATUS_NOTICES_KEEP, Query, Repo, RouteThread
 from vinted_bot.deliver.dispatcher import MAX_ATTEMPTS, Dispatcher, Routing
 from vinted_bot.telemetry import recorder
 from vinted_bot.vinted.errors import BlockedError
@@ -935,9 +935,9 @@ async def test_a_searchs_thread_survives_rerouting_and_copying(repo: Repo) -> No
     await repo.set_routes(query.id, [webhook, other])
     copy_id = await repo.duplicate_query(query.id)
 
-    assert await repo.route_threads(query.id) == {webhook: "111"}
+    assert await repo.route_threads(query.id) == {webhook: RouteThread("111")}
     assert copy_id is not None
-    assert await repo.route_threads(copy_id) == {webhook: "111"}
+    assert await repo.route_threads(copy_id) == {webhook: RouteThread("111")}
 
     await repo.set_routes(query.id, [webhook], {webhook: None})
     assert await repo.route_threads(query.id) == {}

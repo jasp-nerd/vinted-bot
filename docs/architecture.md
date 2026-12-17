@@ -62,6 +62,9 @@ arrives.
 **`deliver/`** gets notifications out. `render.py` decides once how a listing reads (total
 price first, the deal badge, stars, absolute links) in the language of the listing's site,
 from the small table in `labels.py`, and each channel module only lays the result out.
+`discord.py` posts through the place's webhook; a search's own channel that the webhook can't
+reach goes through the bot in `discord_bot.py`, and one that nothing reaches falls back to
+the main channel.
 `dispatcher.py` runs one worker per destination, claiming work from the outbox in order
 through a token bucket in `ratelimit.py`. `preview.py` sends a made-up listing through a
 destination's real sender for the dashboard's test button, or returns what would be sent

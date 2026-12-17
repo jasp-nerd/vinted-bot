@@ -13,9 +13,11 @@ from typing import Any
 from zoneinfo import ZoneInfo
 
 from vinted_bot import managed
-from vinted_bot.db.repo import Destination, Query, Repo
+from vinted_bot.db.repo import Destination, Query, Repo, RouteThread
+from vinted_bot.deliver import discord_bot
 from vinted_bot.deliver.dispatcher import awaiting_pairing
 from vinted_bot.engine import health
+from vinted_bot.engine.validation import InvalidInputError
 from vinted_bot.web import views
 from vinted_bot.web.core import WebContext
 
@@ -51,6 +53,7 @@ async def searches(
     rows = []
     for query in queries:
         routes = await repo.explicit_routes(query.id)
+        threads = await repo.route_threads(query.id)
         kept = [destinations[i] for i in routes if i in destinations]
         targets = [d for d in kept if not is_removed(d)] if routes else active
         status = views.search_status(
@@ -73,7 +76,8 @@ async def searches(
                 "sites": ", ".join(f"vinted.{site}" for site in query.sites),
                 "summary": views.search_summary(query),
                 "dests": [d.kind for d in targets],
-                "dest_names": [d.name for d in targets],
+                "dest_names": [_place_name(d, threads.get(d.id)) for d in targets],
+                "dest_problems": [t.problem for t in threads.values() if t.problem],
                 # A route to a place that was switched off still shows, marked, so the
                 # search does not look like it sends somewhere it can't.
                 "dest_off": [not d.active for d in targets],
@@ -92,6 +96,11 @@ async def searches(
     return rows
 
 
+def _place_name(destination: Destination, thread: RouteThread | None) -> str:
+    """A place as a search lists it, with the channel or thread it picked there."""
+    return f"{destination.name}, {thread.name}" if thread and thread.name else destination.name
+
+
 async def destinations(
     context: WebContext, queries: list[Query] | None = None, tz: ZoneInfo | None = None
 ) -> list[dict[str, Any]]:
@@ -100,6 +109,7 @@ async def destinations(
     queries = queries if queries is not None else await repo.list_queries()
     counts = {row.destination_id: row for row in await repo.delivery_counts()}
     routes = {query.id: await repo.explicit_routes(query.id) for query in queries}
+    threads = {query.id: await repo.route_threads(query.id) for query in queries}
     telegram_ready = await managed.telegram_token(context.settings, repo) is not None
     found: list[Destination] = await repo.list_destinations()
     cards = []
@@ -111,6 +121,13 @@ async def destinations(
             for q in queries
             if destination.id in routes[q.id] or (not routes[q.id] and can_send(destination))
         ]
+        closed: dict[str, list[str]] = {}
+        if own := destination.config.get("thread_problem"):
+            closed[own] = [destination.name]
+        for q in queries:
+            thread = threads[q.id].get(destination.id)
+            if thread and thread.problem:
+                closed.setdefault(thread.problem, []).append(q.name)
         delivery = counts.get(destination.id)
         cards.append(
             views.destination_view(
@@ -118,12 +135,28 @@ async def destinations(
                 sent=delivery.sent if delivery else 0,
                 failed=delivery.failed if delivery else 0,
                 searches=used_by,
+                closed=closed,
                 last_test=await last_test(repo, destination.id),
                 telegram_ready=telegram_ready,
                 tz=tz,
             )
         )
     return cards
+
+
+async def discord_channel_name(
+    context: WebContext, config: dict[str, Any], channel_id: str | None, *, field: str
+) -> str | None:
+    """What Discord calls a channel or thread a place should post to, if it can say.
+    Raises InvalidInputError for `field` when alerts can't go there."""
+    if channel_id is None or context.http is None:
+        return None
+    bot = await managed.discord_bot(context.repo)
+    webhook = str(config.get("webhook_url") or config.get("url"))
+    try:
+        return await discord_bot.channel_name(context.http, bot, webhook, channel_id)
+    except discord_bot.ChannelError as exc:
+        raise InvalidInputError(field, str(exc)) from exc
 
 
 # Brand names by id, as picked in the builder or read off a preview. A stored search keeps

@@ -162,10 +162,19 @@
         </label>
         {% if threadable %}
         <div class="field route__thread"{% if E[tkey] %} data-open{% endif %}>
-          <label class="label" for="{{ tkey }}">{{ "Thread" if dd.kind == "discord" else "Topic" }} for this search <small>optional</small></label>
-          <input class="input" id="{{ tkey }}" name="{{ tkey }}" type="text" value="{{ f.get(tkey, '') }}" placeholder="{{ 'Paste a link to the thread, or its number' if dd.kind == 'discord' else 'Paste a link to the topic, or its number' }}"{{ ui.invalid(E, tkey) }}>
+          {% set what = "topic" if dd.kind == "telegram" else "channel or thread" if discord_bot else "thread" %}
+          {% set now = threads.get(dd.id) %}
+          <label class="label" for="{{ tkey }}">{{ what|capitalize }} for this search <small>optional</small></label>
+          <div class="row token-row">
+            <input class="input grow" id="{{ tkey }}" name="{{ tkey }}" type="text" value="{{ f.get(tkey, '') }}" placeholder="Paste a link to the {{ what }}, or its number"{{ ui.invalid(E, tkey) }}>
+            <button class="btn btn--secondary" type="button" data-test-thread="{{ dd.id }}">{{ ui.icon("send", "i-sm") }}Send a test here</button>
+          </div>
           {{ ui.field_error(E, tkey) }}
-          <p class="help">{% if dd.opts.thread_id %}Empty posts to this place's own {{ "thread" if dd.kind == "discord" else "topic" }}.{% else %}Empty posts to the main {{ "channel" if dd.kind == "discord" else "chat" }}.{% endif %} {% if dd.kind == "discord" %}In Discord, right-click the thread and pick Copy Link.{% else %}In Telegram, open the topic's menu and pick Copy Link.{% endif %}</p>
+          {% if now and not E[tkey] %}
+          {% if now.problem %}<p class="help help--error" data-thread-now>{{ ui.icon("circle-alert") }}<span>Alerts go to the main {{ "channel" if dd.kind == "discord" else "chat" }} for now. {{ now.problem }}</span></p>
+          {% elif now.name %}<p class="help" data-thread-now>Posts in <b>{{ now.name }}</b>.</p>{% endif %}
+          {% endif %}
+          <p class="help">{% if dd.opts.thread_id %}Empty posts to this place's own {{ "thread" if dd.kind == "discord" else "topic" }}.{% else %}Empty posts to the main {{ "channel" if dd.kind == "discord" else "chat" }}.{% endif %} {% if dd.kind == "discord" %}In Discord, right-click the {{ what }} and pick Copy Link. If it can't post there, alerts go to the main channel.{% if not discord_bot %} For another channel, <a href="{{ url('alerts') }}#discord-bot">set up a bot</a> first.{% endif %}{% else %}In Telegram, open the topic's menu and pick Copy Link.{% endif %}</p>
         </div>
         {% endif %}
         </div>

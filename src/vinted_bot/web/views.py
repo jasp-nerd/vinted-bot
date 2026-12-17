@@ -626,6 +626,7 @@ def destination_view(
     sent: int,
     failed: int,
     searches: list[dict[str, Any]],
+    closed: dict[str, list[str]] | None = None,
     last_test: dict[str, Any] | None = None,
     telegram_ready: bool = True,
     tz: ZoneInfo | None = None,
@@ -633,6 +634,7 @@ def destination_view(
     """A destination's card. Green only when something actually arrived through it.
 
     `last_test` is the latest "Send a test" result ({"ok", "at", "message"}), and
+    `closed` says whose alerts can't reach the thread picked for them, by what is wrong.
     `telegram_ready` whether the bot token is set, without which Telegram cannot send.
     """
     config = destination.config
@@ -654,6 +656,7 @@ def destination_view(
         "status_label": status_label,
         "detail": detail,
         "searches": searches,
+        "closed": closed or {},
         # A Telegram place still waiting for its chat has nowhere to send a test to.
         "can_test": not awaiting_pairing(destination),
         "notify_status": destination.notify_status,
@@ -741,7 +744,7 @@ def _destination_state(
         )
     if last_test and not last_test.get("ok"):
         reason = str(last_test.get("message") or "").strip()
-        return "failing", "Last test failed", f"The test{tested_at} didn't arrive. {reason}".strip()
+        return "failing", "Last test failed", f"The test{tested_at} didn't work. {reason}".strip()
     if sent:
         return "ok", "Working", f"{sent:,} {'alert' if sent == 1 else 'alerts'} sent so far."
     if last_test and last_test.get("ok"):

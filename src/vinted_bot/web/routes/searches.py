@@ -16,7 +16,8 @@ from typing import Any
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import Response
 
-from vinted_bot.db.repo import DuplicateSearchError, Query
+from vinted_bot import managed
+from vinted_bot.db.repo import DuplicateSearchError, Query, RouteThread
 from vinted_bot.engine import health, validation
 from vinted_bot.engine.validation import InvalidInputError
 from vinted_bot.vinted.errors import RestingError, VintedError
@@ -102,6 +103,8 @@ async def _editor(
             "f": values,
             "errors": errors or {},
             "dests": await data.destinations(context),
+            "threads": await context.repo.route_threads(query.id) if query else {},
+            "discord_bot": await managed.discord_bot(context.repo) is not None,
             "countries": views.COUNTRIES,
             "slots": views.SLOT_COLORS,
             "presets": forms.INTERVAL_PRESETS,
@@ -182,6 +185,9 @@ async def create_search(request: Request) -> Response:
     )
     if parsed is None:
         return await _editor(request, values, query=None, errors=errors, status_code=400)
+    thread_names, errors = await _thread_names(context, parsed.threads, {})
+    if errors:
+        return await _editor(request, values, query=None, errors=errors, status_code=400)
     try:
         query_id = await context.repo.add_query(
             name=parsed.name,
@@ -193,7 +199,7 @@ async def create_search(request: Request) -> Response:
         )
     except InvalidInputError as exc:
         return await _refused(request, values, None, exc)
-    await context.repo.set_routes(query_id, parsed.destination_ids, parsed.threads)
+    await context.repo.set_routes(query_id, parsed.destination_ids, parsed.threads, thread_names)
     await data.remember_brand_names(context.repo, values["labels"])
     return core.redirect(
         core.url("search_detail", id=query_id),
@@ -240,7 +246,8 @@ async def edit_search(request: Request, query_id: int, copy: bool = False) -> Re
     query = await _query(request, query_id)
     repo = core.ctx(request).repo
     routes = await repo.explicit_routes(query_id)
-    values = forms.values_from_query(query, routes, await repo.route_threads(query_id))
+    threads = {place: thread.id for place, thread in (await repo.route_threads(query_id)).items()}
+    values = forms.values_from_query(query, routes, threads)
     # Opened straight after "Duplicate": saving it is what starts the copy.
     values["resume"] = copy and query.paused
     return await _editor(request, values, query=query)
@@ -256,6 +263,10 @@ async def update_search(request: Request, query_id: int) -> Response:
     )
     if parsed is None:
         return await _editor(request, values, query=query, errors=errors, status_code=400)
+    before = await context.repo.route_threads(query_id)
+    thread_names, errors = await _thread_names(context, parsed.threads, before)
+    if errors:
+        return await _editor(request, values, query=query, errors=errors, status_code=400)
     try:
         await context.repo.update_query(
             replace(
@@ -270,7 +281,7 @@ async def update_search(request: Request, query_id: int) -> Response:
         )
     except InvalidInputError as exc:
         return await _refused(request, values, query, exc)
-    await context.repo.set_routes(query_id, parsed.destination_ids, parsed.threads)
+    await context.repo.set_routes(query_id, parsed.destination_ids, parsed.threads, thread_names)
     await data.remember_brand_names(context.repo, values["labels"])
     if values["resume"] and query.paused:
         # A copy waits paused until it is saved the way someone wants it; this is that save.
@@ -283,6 +294,33 @@ async def update_search(request: Request, query_id: int) -> Response:
         core.url("search_detail", id=query_id),
         "Changes saved. They apply from the next check.",
     )
+
+
+async def _thread_names(
+    context: core.WebContext, threads: dict[int, str | None], before: dict[int, RouteThread]
+) -> tuple[dict[int, str | None], dict[str, str]]:
+    """What Discord calls the channels picked for a search, and an error for each one that
+    alerts can't go to. One that was already saved never keeps the rest from being saved."""
+    names: dict[int, str | None] = {}
+    errors: dict[str, str] = {}
+    for place, thread_id in threads.items():
+        destination = await context.repo.get_destination(place)
+        if destination is None or destination.kind != "discord":
+            continue
+        field = f"thread_{place}"
+        saved = before.get(place)
+        if saved is not None and saved.id != thread_id:
+            saved = None
+        if saved is not None and saved.name:
+            continue
+        try:
+            names[place] = await data.discord_channel_name(
+                context, destination.config, thread_id, field=field
+            )
+        except InvalidInputError as exc:
+            if saved is None:
+                errors[field] = exc.message
+    return names, errors
 
 
 async def _refused(

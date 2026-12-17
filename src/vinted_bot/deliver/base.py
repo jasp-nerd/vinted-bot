@@ -30,6 +30,9 @@ class SendResult:
     # What the platform called each message it accepted, by outbox id, for the ones a
     # later AI verdict can edit (one listing per message, on Telegram and Discord).
     refs: dict[int, str] = field(default_factory=dict)
+    # Why the thread, topic or channel picked for these could not be posted to. What was
+    # delivered went to the place's main channel instead.
+    thread_problem: str | None = None
 
     @property
     def failure(self) -> str | None:

@@ -105,7 +105,7 @@ Why home first:
 
 - Home connections are challenged far less often than datacenter ones by anti-bot systems.
 - Nothing to pay, and no free tier that can be withdrawn.
-- The database, your webhook links and your Telegram token stay on hardware you own.
+- The database, your webhook links and your bots' tokens stay on hardware you own.
 
 The one-line installer above works on a Pi (64-bit Raspberry Pi OS). Say yes to starting at
 login, and it also offers the one command that makes it start at boot with nobody logged in:

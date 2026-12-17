@@ -15,7 +15,7 @@ from __future__ import annotations
 
 import contextlib
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from decimal import Decimal
 from typing import Any, ClassVar
 
@@ -192,15 +192,17 @@ async def send_test(
     destination: Destination,
     *,
     dashboard_url: str | None,
-    telegram_token: str | None,
+    bot_token: str | None,
+    thread_id: str | None = None,
     tld: str = DEFAULT_SAMPLE_TLD,
     client: httpx.AsyncClient | None = None,
 ) -> TestResult:
     """Send one sample listing through a destination and say plainly how it went.
 
     `dashboard_url` is where real alerts link the dashboard (managed.dashboard_url), so
-    the sample looks like them. `telegram_token` is the bot's current token
-    (managed.telegram_token). `tld` picks the
+    the sample looks like them. `bot_token` is the bot's current token
+    (managed.bot_token). `thread_id` is the channel, thread or topic to try instead of
+    the place's own. `tld` picks the
     site the sample pretends to be from, which sets its language and currency. `client`
     lets a caller that already holds a connection pool reuse it.
     """
@@ -211,6 +213,11 @@ async def send_test(
             "chat first, then test again.",
         )
 
+    if thread_id:
+        # Only to see that it arrives there; nobody needs to be called for that.
+        quiet = {**destination.config, "silent": True, "mention": None}
+        destination = replace(destination, config=quiet)
+
     async with contextlib.AsyncExitStack() as stack:
         if client is None:
             client = await stack.enter_async_context(httpx.AsyncClient(timeout=20.0))
@@ -218,7 +225,7 @@ async def send_test(
             sender = build_sender(
                 destination,
                 client,
-                telegram_token=telegram_token,
+                bot_token=bot_token,
                 dashboard_url=dashboard_url,
             )
         except SenderConfigError as exc:
@@ -229,14 +236,17 @@ async def send_test(
             # The same steal the preview beside the button shows, so the test pings the
             # mention and buzzes the way the preview promises; an ordinary listing never
             # showed the "ping for steals" mention at all.
-            result = await sender.send([sample_notification(tld=tld, deal=True)])
+            sample = sample_notification(tld=tld, deal=True)
+            result = await sender.send([replace(sample, thread_id=thread_id)])
         finally:
             await sender.aclose()
 
     if result.delivered:
-        return TestResult(
-            ok=True, message=f"Sent. A sample alert should be in {destination.name} now."
-        )
+        where = "there" if thread_id else f"in {destination.name}"
+        sent = f"Sent. A sample alert should be {where} now."
+        if result.thread_problem:
+            sent = f"{result.thread_problem} The sample went to the main channel instead."
+        return TestResult(ok=result.thread_problem is None, message=sent)
     if result.permanent_error:
         return TestResult(
             ok=False,

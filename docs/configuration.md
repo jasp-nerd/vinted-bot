@@ -297,6 +297,30 @@ matter. Watches follow the same rule: a watch can be sent to chosen destinations
 otherwise goes to every active one. When two searches match the same listing, each
 destination still hears about it once.
 
+**One Discord place, a channel per search.** A webhook can only post to its own channel and
+that channel's threads: that is Discord's rule. To give searches channels of their own, set
+up a Discord bot once, under Alerts, Discord bot. It takes about five minutes:
+
+1. Open [Discord's developer page](https://discord.com/developers/applications), pick New
+   Application and give it a name. Alerts in those channels show that name.
+2. Open Bot, pick Reset Token, copy the token and paste it on the Alerts page.
+3. Press "Add it to my server" and pick your server. The link asks for the permissions
+   alerts need and nothing else: view channels, send messages (also in threads) and embed
+   links. If your place pings a role or everyone, it asks for that too; when you set the
+   ping later, press the button again to add it.
+
+Then tick the place in a search's "Where alerts go" and paste a link to any channel, thread
+or forum post. "Send a test" next to it tries it before you save. A private channel needs
+the bot added in its own settings, under Permissions. The place keeps its webhook: searches
+without a channel of their own, status messages and the webhook's own threads still go
+through it, with the name and picture you set. The bot uses the name and picture it has on Discord. It only
+posts; it doesn't read messages.
+
+**When a channel stops working,** because it was deleted, or the bot lost access, its
+alerts go to the place's main channel instead, and a message there says once what is wrong.
+The Alerts page and the search show it too. The channel is tried again with every alert, so
+it picks up by itself once it works. Telegram topics do the same.
+
 **One webhook, a thread per search.** A search can post to its own Discord thread or
 Telegram topic of a place, so one webhook can feed an Apple thread, a Samsung thread and a
 Xiaomi thread. Tick the place in the search's "Where alerts go" and paste the thread's link
@@ -318,7 +342,7 @@ for you:
 
 | Kind | Fields |
 |---|---|
-| `discord` | `url` (destinations made by 1.x stored it as `webhook_url`, which still works), optionally `style` (`card`, `compact` or `classic`), `mention` (`<@&role id>` for a role, `<@user id>` for a person, `@everyone` or `@here`), `ping_tiers` (which tiers ping the mention; `[steal]` by default, so only steals ping), `silent` (never make a sound), `thread_id`, `username`, `avatar_url` |
+| `discord` | `url` (destinations made by 1.x stored it as `webhook_url`, which still works), optionally `style` (`card`, `compact` or `classic`), `mention` (`<@&role id>` for a role, `<@user id>` for a person, `@everyone` or `@here`), `ping_tiers` (which tiers ping the mention; `[steal]` by default, so only steals ping), `silent` (never make a sound), `thread_id` (a thread, or with a bot any channel), `username`, `avatar_url` |
 | `telegram` | `chat_id`, optionally `thread_id` for a forum topic (1.x's `message_thread_id` still works), `style` (`photo`, or `gallery` for every photo, read from the listing's page), `silent` |
 | `ntfy` | `topic` (or a full topic `url`), optionally `server`, `token` and `priority` (1 to 5). While the server's daily limit is reached, the destination is paused and the Alerts page shows why. |
 | `webhook` | `url`, optionally `secret` (signs every request, see below) and `headers` |

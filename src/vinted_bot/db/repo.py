@@ -267,6 +267,8 @@ class PendingNotification:
     # The thread or topic the search posts to in this place, if it picked one; None
     # means the place's own (see migration 0014).
     thread_id: str | None = None
+    # Why the last alert for that thread went to the place's main channel instead.
+    thread_problem: str | None = None
     # Read from the listing's page just before sending, for a place that shows them.
     details: ListingDetails | None = None
 
@@ -274,6 +276,17 @@ class PendingNotification:
     def deal_pct(self) -> int | None:
         """Percent under the typical price, for a "deal" badge. None without history."""
         return deal_percent(self.item.total_price, self.typical_price)
+
+
+@dataclass(frozen=True, slots=True)
+class RouteThread:
+    """The channel, thread or topic a search picked in a place."""
+
+    id: str
+    # What Discord calls it, when it could be asked.
+    name: str | None = None
+    # Why alerts could not go there and went to the main channel instead.
+    problem: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -793,6 +806,7 @@ def _pending(row: aiosqlite.Row) -> PendingNotification:
         ai_verdict=json.loads(row["ai_verdict_json"]) if row["ai_verdict_json"] else None,
         reply_ref=row["reply_ref"],
         thread_id=row["route_thread_id"],
+        thread_problem=row["route_thread_problem"],
     )
 
 
@@ -1032,8 +1046,10 @@ class Repo:
             ai_photos=original.ai_photos,
         )
         await conn.execute(
-            "INSERT INTO query_destinations (query_id, destination_id, thread_id) "
-            "SELECT ?, destination_id, thread_id FROM query_destinations WHERE query_id = ?",
+            "INSERT INTO query_destinations "
+            "(query_id, destination_id, thread_id, thread_name, thread_problem) "
+            "SELECT ?, destination_id, thread_id, thread_name, thread_problem "
+            "FROM query_destinations WHERE query_id = ?",
             (copy_id, original.id),
         )
         return copy_id
@@ -1380,11 +1396,13 @@ class Repo:
         query_id: int,
         destination_ids: Iterable[int],
         threads: Mapping[int, str | None] | None = None,
+        thread_names: Mapping[int, str | None] | None = None,
     ) -> list[int]:
         """Replace a search's routes in one go; empty means "every destination".
 
         `threads` sets the thread or topic for some of them (None or "" for the place's
-        own); a route it does not mention keeps the thread it had.
+        own); a route it does not mention keeps the thread it had. `thread_names` is what
+        the new ones are called, where known.
 
         Ids that name no destination are dropped rather than failing halfway through,
         which used to leave a search half-routed after a stale form was submitted.
@@ -1394,10 +1412,19 @@ class Repo:
         given = threads or {}
         async with self._db.transaction() as conn:
             async with conn.execute(
-                "SELECT destination_id, thread_id FROM query_destinations WHERE query_id = ?",
+                "SELECT destination_id, thread_id, thread_name, thread_problem "
+                "FROM query_destinations WHERE query_id = ?",
                 (query_id,),
             ) as cursor:
-                kept = {row["destination_id"]: row["thread_id"] for row in await cursor.fetchall()}
+                kept = {row["destination_id"]: tuple(row)[1:] for row in await cursor.fetchall()}
+            names = thread_names or {}
+            threads_now = []
+            for place in wanted:
+                old, name, problem = kept.get(place, (None, None, None))
+                new = given[place] or None if place in given else old
+                if new != old:
+                    name = problem = None
+                threads_now.append((new, names.get(place) or name, problem, query_id, place))
             await conn.execute("DELETE FROM query_destinations WHERE query_id = ?", (query_id,))
             if wanted:
                 placeholders = ",".join("?" * len(wanted))
@@ -1408,23 +1435,60 @@ class Repo:
                     (query_id, *wanted, query_id),
                 )
                 await conn.executemany(
-                    "UPDATE query_destinations SET thread_id = ? "
-                    "WHERE query_id = ? AND destination_id = ?",
-                    [
-                        (given[d] or None if d in given else kept.get(d), query_id, d)
-                        for d in wanted
-                    ],
+                    "UPDATE query_destinations SET thread_id = ?, thread_name = ?, "
+                    "thread_problem = ? WHERE query_id = ? AND destination_id = ?",
+                    threads_now,
                 )
         return await self.explicit_routes(query_id)
 
-    async def route_threads(self, query_id: int) -> dict[int, str]:
-        """The thread or topic a search posts to in each place that has one set."""
+    async def route_threads(self, query_id: int) -> dict[int, RouteThread]:
+        """The threads or topics a search picked, by destination id."""
         rows = await self._db.fetch_all(
-            "SELECT destination_id, thread_id FROM query_destinations "
-            "WHERE query_id = ? AND thread_id IS NOT NULL",
+            "SELECT destination_id, thread_id, thread_name, thread_problem "
+            "FROM query_destinations WHERE query_id = ? AND thread_id IS NOT NULL",
             (query_id,),
         )
-        return {row["destination_id"]: row["thread_id"] for row in rows}
+        return {
+            row["destination_id"]: RouteThread(
+                row["thread_id"], row["thread_name"], row["thread_problem"]
+            )
+            for row in rows
+        }
+
+    async def note_thread_problem(
+        self, destination_id: int, thread_id: str | None, problem: str | None
+    ) -> None:
+        """Remember why a thread of a place can't be posted to, or that it can again.
+
+        Without a `thread_id` it is about the place's own.
+        """
+        if thread_id is None:
+            await self._db.execute(
+                "UPDATE destinations SET config_json = "
+                "json_set(config_json, '$.thread_problem', ?) WHERE id = ?",
+                (problem, destination_id),
+            )
+        else:
+            await self._db.execute(
+                "UPDATE query_destinations SET thread_problem = ? "
+                "WHERE destination_id = ? AND thread_id = ?",
+                (problem, destination_id, thread_id),
+            )
+
+    async def forget_thread_problems(self, kind: str) -> None:
+        """Start over on what is wrong with threads, after something changed for all of a
+        kind of place. Whatever still is gets noted again by the next alert."""
+        async with self._db.transaction() as conn:
+            await conn.execute(
+                "UPDATE query_destinations SET thread_problem = NULL WHERE destination_id IN "
+                "(SELECT id FROM destinations WHERE kind = ?)",
+                (kind,),
+            )
+            await conn.execute(
+                "UPDATE destinations SET config_json = "
+                "json_remove(config_json, '$.thread_problem') WHERE kind = ?",
+                (kind,),
+            )
 
     async def explicit_routes(self, query_id: int) -> list[int]:
         """The destinations someone picked for a search; empty means "all of them"."""
@@ -1471,8 +1535,9 @@ class Repo:
 
     # --- Status notices --------------------------------------------------------------
 
-    async def queue_status_notice(self, message: str) -> int:
-        """Queue a status notice for every destination that asked for them.
+    async def queue_status_notice(self, message: str, *, only: int | None = None) -> int:
+        """Queue a status notice for every destination that asked for them, or for `only`
+        one that it is about.
 
         Returns how many were queued. At most STATUS_NOTICES_KEEP wait per destination:
         an hours-long outage must not leave a backlog of notices for when it ends.
@@ -1482,8 +1547,8 @@ class Repo:
             queued = await conn.execute(
                 "INSERT INTO status_notices (destination_id, message, next_attempt_at, "
                 "created_at) SELECT id, ?, ?, ? FROM destinations "
-                "WHERE active = 1 AND notify_status = 1",
-                (message, now, now),
+                "WHERE active = 1 AND CASE WHEN ? IS NULL THEN notify_status = 1 ELSE id = ? END",
+                (message, now, now, only, only),
             )
             await conn.execute(
                 "DELETE FROM status_notices WHERE id IN (SELECT id FROM (SELECT id, "
@@ -1837,7 +1902,7 @@ class Repo:
                 "sc.reviews AS cached_reviews, "
                 "COALESCE(i.seller_country, sc.country) AS known_seller_country, "
                 "v.verdict_json AS ai_verdict_json, orig.sent_ref AS reply_ref, "
-                "qd.thread_id AS route_thread_id, "
+                "qd.thread_id AS route_thread_id, qd.thread_problem AS route_thread_problem, "
                 "i.* FROM outbox o "
                 "JOIN items i ON i.item_id = o.item_id "
                 "LEFT JOIN seller_cache sc ON sc.seller_id = i.seller_id "

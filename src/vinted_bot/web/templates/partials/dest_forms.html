@@ -9,13 +9,13 @@
 {% set E = errors or {} %}
 {# The BotFather token, checked with Telegram by "Check and save" (or by Continue in setup). #}
 {% macro token_field(E, F, label="Bot token") -%}
-<div class="field" data-tg-token>
+<div class="field" data-token="/destinations/telegram/token">
   <label class="label" for="tg-token">{{ label }}</label>
   <div class="row token-row">
     <input class="input grow" id="tg-token" name="telegram_token" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="123456789:AAH4k…"{{ ui.invalid(E, 'telegram_token') }}>
-    <button class="btn btn--secondary" type="button" data-tg-token-save>Check and save</button>
+    <button class="btn btn--secondary" type="button" data-token-save>Check and save</button>
   </div>
-  {% if E.telegram_token %}{{ ui.field_error(E, "telegram_token") }}{% else %}<p class="help" data-tg-token-help>We check it with Telegram, then keep it on this computer. Anyone with it can send messages as your bot, so keep it to yourself.</p>{% endif %}
+  {% if E.telegram_token %}{{ ui.field_error(E, "telegram_token") }}{% else %}<p class="help" data-token-help>We check it with Telegram, then keep it on this computer. Anyone with it can send messages as your bot, so keep it to yourself.</p>{% endif %}
 </div>
 {%- endmacro %}
 {% set F = form or {} %}

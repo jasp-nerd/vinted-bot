@@ -18,8 +18,9 @@ from fastapi.responses import HTMLResponse, JSONResponse, Response
 from vinted_bot import managed, telemetry
 from vinted_bot.botctl.telegram_bot import create_pairing
 from vinted_bot.db.repo import Destination
-from vinted_bot.deliver import send_test
+from vinted_bot.deliver import discord_bot, send_test
 from vinted_bot.deliver.dispatcher import awaiting_pairing
+from vinted_bot.engine import validation
 from vinted_bot.engine.validation import InvalidInputError
 from vinted_bot.log import get_logger
 from vinted_bot.web import core, data, destinations, sample_alert
@@ -141,6 +142,25 @@ async def save_telegram_token(context: core.WebContext, raw: str) -> str:
     return name
 
 
+async def discord_setup(context: core.WebContext) -> dict[str, Any]:
+    """What the Discord bot card shows. The token itself never goes back to the page."""
+    bot = await managed.discord_bot(context.repo)
+    shown: dict[str, Any] = {"bot": bot, "servers": None, "rejected": False}
+    if bot is None or context.http is None:
+        return shown
+    mentions = [str(d.config.get("mention")) for d in await context.repo.list_destinations()]
+    # A person can always be pinged; a role or everyone takes a permission.
+    shown["invite"] = bot.invite_url(pings=any(m.startswith(("<@&", "@")) for m in mentions))
+    try:
+        # Asked each time: the person comes back here after adding the bot to a server.
+        shown["servers"] = await discord_bot.servers(context.http, bot)
+    except discord_bot.BadTokenError:
+        shown["rejected"] = True
+    except httpx.HTTPError as exc:
+        log.info("discord.servers_failed", error=type(exc).__name__)
+    return shown
+
+
 @router.get("/alerts")
 async def alerts_page(request: Request) -> Response:
     context = core.ctx(request)
@@ -151,6 +171,7 @@ async def alerts_page(request: Request) -> Response:
             "nav": "alerts",
             "dests": await data.destinations(context, tz=await core.timezone(context)),
             "telegram": await telegram_setup(context),
+            "discord": await discord_setup(context),
             "providers": destinations.EMAIL_PROVIDERS,
             "security_modes": destinations.EMAIL_SECURITY,
             "ntfy_topic": await ntfy_topic(context, fresh_if_used=True),
@@ -235,6 +256,9 @@ async def set_options(request: Request, destination_id: int) -> Response:
         name = destinations.place_name(form)
         config = destinations.options(destination.kind, form, destination.config)
         destinations.check(destination.kind, config, context.http)
+        thread_id = config.get("thread_id")
+        if destination.kind == "discord" and thread_id != destination.config.get("thread_id"):
+            await data.discord_channel_name(context, config, thread_id, field="thread_id")
     except InvalidInputError as exc:
         return core.form_answer(request, core.url("alerts"), error=exc)
     await context.repo.update_destination_config(destination_id, config)
@@ -268,16 +292,26 @@ async def _sample_tld(context: core.WebContext) -> str:
 async def test_destination(request: Request, destination_id: int) -> JSONResponse:
     context = core.ctx(request)
     destination = await _destination(request, destination_id)
+    # The search editor tries the channel or thread typed there, before it is saved.
+    typed = str((await request.form()).get("thread") or "")
+    try:
+        thread_id = validation.parse_thread_id(typed)
+    except InvalidInputError as exc:
+        return JSONResponse({"ok": False, "message": exc.message})
     result = await send_test(
         destination,
         dashboard_url=await managed.dashboard_url(context.settings, context.repo),
-        telegram_token=await managed.telegram_token(context.settings, context.repo),
+        bot_token=await managed.bot_token(context.settings, context.repo, destination.kind),
+        thread_id=thread_id,
         tld=await _sample_tld(context),
         client=context.http,
     )
     if result.ok and destination.failure_count:
         await context.repo.reset_destination_failures(destination_id)
-    await data.record_test(context.repo, destination_id, ok=result.ok, message=result.message)
+    if thread_id is None:
+        await data.record_test(context.repo, destination_id, ok=result.ok, message=result.message)
+    elif result.ok:
+        await context.repo.note_thread_problem(destination_id, thread_id, None)
     telemetry.event(
         "destination_tested", channel=destination.kind, ok=result.ok, during_setup=False
     )
@@ -289,6 +323,46 @@ async def remove_destination(request: Request, destination_id: int) -> Response:
     destination = await _destination(request, destination_id)
     await core.ctx(request).repo.deactivate_destination(destination.id, data.REMOVED)
     return core.redirect(core.url("alerts"), f"Removed {destination.name}.")
+
+
+@router.post("/destinations/discord/token")
+async def set_discord_token(request: Request) -> JSONResponse:
+    context = core.ctx(request)
+    assert context.http is not None  # opened by the app's lifespan
+    form = await request.form()
+    token = managed.find_discord_token(str(form.get("discord_token") or ""))
+    if token is None:
+        return _token_refused(
+            "That isn't a bot token. It's one long code with two dots in it, from the Bot page "
+            "of your application. The application ID and the client secret are something else."
+        )
+    try:
+        bot = await discord_bot.identify(context.http, token)
+    except discord_bot.BadTokenError:
+        return _token_refused(
+            "Discord says that token isn't valid. Pick Reset Token on the Bot page and copy the "
+            "new one: Discord shows it only once."
+        )
+    except httpx.HTTPError as exc:
+        log.info("discord.identify_failed", error=type(exc).__name__)
+        return _token_refused(
+            "Couldn't check the token with Discord. Is this computer online? Try again in a moment."
+        )
+    await managed.set_discord_bot(context.repo, bot)
+    await context.repo.forget_thread_problems("discord")
+    log.info("discord.token_saved", bot=bot.name)
+    return JSONResponse({"ok": True, "bot": bot.name})
+
+
+def _token_refused(why: str) -> JSONResponse:
+    return JSONResponse({"ok": False, "field": "discord_token", "error": why}, 400)
+
+
+@router.post("/destinations/discord/token/remove")
+async def remove_discord_token(request: Request) -> Response:
+    await managed.set_discord_bot(core.ctx(request).repo, None)
+    log.info("discord.token_removed")
+    return core.redirect(core.url("alerts"), "Removed the Discord bot.")
 
 
 @router.post("/destinations/telegram/token")
@@ -378,7 +452,7 @@ async def test_unsaved(
     result = await send_test(
         destination,
         dashboard_url=await managed.dashboard_url(context.settings, context.repo),
-        telegram_token=await managed.telegram_token(context.settings, context.repo),
+        bot_token=await managed.bot_token(context.settings, context.repo, kind),
         tld=tld,
         client=context.http,
     )
