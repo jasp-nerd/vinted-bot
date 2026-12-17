@@ -12,9 +12,9 @@ becomes the text of its GitHub release, so write it for the people running the a
   ([#61](https://github.com/jasp-nerd/vinted-bot/issues/61), thanks @Valendrew). Alerts
   only cover what's listed after you add a search. **Available now** on a search's page
   shows what matches at this moment, cheapest first, by your filters on price, words and
-  condition. It reads
-  one page per country site, only when you open it, and says when there may be more. After
-  Vinted refuses a request, it pauses for ten minutes, or longer if Vinted asks.
+  condition. It reads one page per country site, only when you open it, and says when there
+  may be more. After Vinted refuses a request, it pauses for ten minutes, or longer if
+  Vinted asks.
 
 ### Changed
 
