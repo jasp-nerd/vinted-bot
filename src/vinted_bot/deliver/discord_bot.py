@@ -8,6 +8,7 @@ it reads no messages.
 
 from __future__ import annotations
 
+import asyncio
 from dataclasses import dataclass, field
 from http import HTTPStatus
 from typing import Any
@@ -92,9 +93,12 @@ async def identify(http: httpx.AsyncClient, token: str) -> Bot:
 
 async def servers(http: httpx.AsyncClient, bot: Bot) -> list[str]:
     """The servers the bot is in, by name. Raises BadTokenError, or httpx.HTTPError."""
-    response = await http.get(
-        f"{API}/users/@me/guilds", headers=headers(bot.token), timeout=_PAGE_TIMEOUT_S
-    )
+    url = f"{API}/users/@me/guilds"
+    response = await http.get(url, headers=headers(bot.token), timeout=_PAGE_TIMEOUT_S)
+    if response.status_code == HTTPStatus.TOO_MANY_REQUESTS:
+        # Discord answers this once a second, and a page is easily opened twice in one.
+        await asyncio.sleep(1)
+        response = await http.get(url, headers=headers(bot.token), timeout=_PAGE_TIMEOUT_S)
     if response.status_code == HTTPStatus.UNAUTHORIZED:
         raise BadTokenError
     response.raise_for_status()

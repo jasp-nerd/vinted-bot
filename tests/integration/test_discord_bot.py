@@ -11,6 +11,7 @@ import dataclasses
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
+from unittest.mock import AsyncMock
 
 import httpx
 import pytest
@@ -46,6 +47,8 @@ class FakeDiscord:
         self.locked: set[str] = set()
         self.webhook_tries = 0
         self.refusals = 0
+        # Whether the next question about its servers comes too soon after another.
+        self.busy = False
 
     def handler(self, request: httpx.Request) -> httpx.Response:
         if request.url.path.startswith("/api/webhooks/"):
@@ -57,6 +60,9 @@ class FakeDiscord:
         if path == "applications/@me":
             answer: Any = {"id": "77", "name": "Alerts app", "bot": {"username": "Mags"}}
         elif path == "users/@me/guilds":
+            if self.busy:
+                self.busy = False
+                return httpx.Response(429, json={"retry_after": 0.5})
             answer = [{"id": "1", "name": "Flip Club"}]
         else:
             return self._channel(request, *path.split("/")[1:])
@@ -349,6 +355,16 @@ async def test_a_bot_is_checked_before_it_is_kept(client: TestClient, repo: Repo
     assert "client_id=77&amp;scope=bot" in page
     assert "In Flip Club." in page
     assert TOKEN not in page
+
+
+async def test_opening_the_page_twice_still_shows_the_bot_as_ready(
+    client: TestClient, repo: Repo, discord: FakeDiscord, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("vinted_bot.deliver.discord_bot.asyncio.sleep", AsyncMock())
+    await set_up_bot(repo)
+    discord.busy = True
+
+    assert "In Flip Club." in client.get("/alerts").text
 
 
 async def test_a_picked_channel_is_shown_by_name(client: TestClient, repo: Repo) -> None:
