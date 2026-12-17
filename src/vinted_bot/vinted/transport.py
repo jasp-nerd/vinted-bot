@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import contextlib
 import json
-import time
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from http.cookiejar import CookieJar, DefaultCookiePolicy
@@ -21,12 +20,13 @@ from urllib.parse import urljoin
 
 import httpx
 
-from vinted_bot.vinted.pace import Pace
+from vinted_bot.vinted.traffic import Traffic
 
 # Browsers give up around twenty; Vinted's own chains are one or two hops (bare domain to
 # www, item id to slug). Anything longer is a loop.
 _MAX_REDIRECTS: Final = 5
 _REDIRECT_STATUSES: Final = frozenset({301, 302, 303, 307, 308})
+_REFUSED_STATUSES: Final = frozenset({403, 429})
 
 
 @dataclass(frozen=True, slots=True)
@@ -37,11 +37,17 @@ class Response:
     text: str
     headers: dict[str, str]
     cookies: dict[str, str]
-    # How long Vinted took, redirects included, without the wait for a turn (see pace.py).
-    elapsed_s: float = 0.0
 
     def json(self) -> Any:
         return json.loads(self.text)
+
+    @property
+    def retry_after(self) -> float | None:
+        """How many seconds the site asks to wait, if it says."""
+        try:
+            return float(self.headers["retry-after"])
+        except (KeyError, ValueError):
+            return None
 
 
 class TransportError(Exception):
@@ -69,10 +75,7 @@ class Transport(Protocol):
         cookies: dict[str, str] | None = None,
         params: dict[str, str] | None = None,
         follow_redirects: bool = True,
-        ahead: bool = False,
-    ) -> Response:
-        """`ahead` takes a turn before waiting searches do; see `Pace`."""
-        ...
+    ) -> Response: ...
 
     async def aclose(self) -> None: ...
 
@@ -95,8 +98,7 @@ async def follow(
     cookies: dict[str, str] | None,
     params: dict[str, str] | None,
     follow_redirects: bool,
-    pace: Pace | None,
-    ahead: bool,
+    traffic: Traffic,
 ) -> Response:
     """Run a GET, following redirects by hand so the cookies stay ours.
 
@@ -107,20 +109,20 @@ async def follow(
     was given along the way, and the caller gets every cookie set on any hop, not just
     the last one.
 
-    Every hop is a request to Vinted, so every hop waits for its own turn.
+    Each redirect is another request, so it takes a turn of its own; the first one's was
+    taken by whoever asked (see `Traffic`).
     """
     jar = dict(cookies or {})
     collected: dict[str, str] = {}
-    elapsed_s = 0.0
     for hop in range(_MAX_REDIRECTS + 1):
+        if hop:
+            await traffic.turn(ahead=True)
         hop_headers = dict(headers)
         if jar:
             hop_headers["Cookie"] = cookie_header(jar)
-        if pace is not None:
-            await pace.wait(ahead=ahead or hop > 0)
-        started = time.monotonic()
         response, set_cookies = await send_once(url, hop_headers, params)
-        elapsed_s += time.monotonic() - started
+        if response.status_code in _REFUSED_STATUSES:
+            traffic.refused(response.retry_after)
         jar.update(set_cookies)
         collected.update(set_cookies)
         location = response.headers.get("location")
@@ -130,7 +132,6 @@ async def follow(
                 text=response.text,
                 headers=response.headers,
                 cookies=collected,
-                elapsed_s=elapsed_s,
             )
         # The redirect target carries its own query string; ours belonged to the first URL.
         url, params = urljoin(url, location), None
@@ -153,9 +154,9 @@ class HttpxTransport:
     """
 
     def __init__(
-        self, timeout: float = 15.0, proxy: str | None = None, pace: Pace | None = None
+        self, timeout: float = 15.0, proxy: str | None = None, traffic: Traffic | None = None
     ) -> None:
-        self._pace = pace
+        self._traffic = traffic or Traffic()
         self._client = httpx.AsyncClient(
             timeout=timeout,
             proxy=proxy,
@@ -174,7 +175,6 @@ class HttpxTransport:
         cookies: dict[str, str] | None = None,
         params: dict[str, str] | None = None,
         follow_redirects: bool = True,
-        ahead: bool = False,
     ) -> Response:
         return await follow(
             self._send_once,
@@ -183,8 +183,7 @@ class HttpxTransport:
             cookies=cookies,
             params=params,
             follow_redirects=follow_redirects,
-            pace=self._pace,
-            ahead=ahead,
+            traffic=self._traffic,
         )
 
     async def _send_once(
@@ -221,10 +220,10 @@ class CurlCffiTransport:
         self,
         timeout: float = 15.0,
         proxy: str | None = None,
-        pace: Pace | None = None,
+        traffic: Traffic | None = None,
         impersonate: str = "chrome",
     ) -> None:
-        self._pace = pace
+        self._traffic = traffic or Traffic()
         try:
             from curl_cffi import requests as curl_requests  # noqa: PLC0415
         except ImportError as exc:  # pragma: no cover - depends on optional install
@@ -249,7 +248,6 @@ class CurlCffiTransport:
         cookies: dict[str, str] | None = None,
         params: dict[str, str] | None = None,
         follow_redirects: bool = True,
-        ahead: bool = False,
     ) -> Response:
         return await follow(
             self._send_once,
@@ -258,8 +256,7 @@ class CurlCffiTransport:
             cookies=cookies,
             params=params,
             follow_redirects=follow_redirects,
-            pace=self._pace,
-            ahead=ahead,
+            traffic=self._traffic,
         )
 
     async def _send_once(
@@ -311,9 +308,8 @@ class MockTransport:
         cookies: dict[str, str] | None = None,
         params: dict[str, str] | None = None,
         follow_redirects: bool = True,
-        ahead: bool = False,
     ) -> Response:
-        del headers, cookies, params, follow_redirects, ahead
+        del headers, cookies, params, follow_redirects
         name = _scenario_name(url)
         path = self.scenario_dir / f"{name}.json"
         if not path.exists():
@@ -356,18 +352,14 @@ def build_transport(
     timeout: float,
     proxy: str | None = None,
     mock_dir: Path | None = None,
-    pace: Pace | None = None,
+    traffic: Traffic | None = None,
 ) -> Transport:
-    """Pick the client to use, given how the app is configured.
-
-    `pace` is one object shared by every transport of the running app; without it (the
-    command line's one-off checks) nothing waits.
-    """
+    """Pick the client to use, given how the app is configured."""
     if mock_dir is not None:
         return MockTransport(scenario_dir=mock_dir)
     if impersonate:
-        return CurlCffiTransport(timeout=timeout, proxy=proxy, pace=pace)
-    return HttpxTransport(timeout=timeout, proxy=proxy, pace=pace)
+        return CurlCffiTransport(timeout=timeout, proxy=proxy, traffic=traffic)
+    return HttpxTransport(timeout=timeout, proxy=proxy, traffic=traffic)
 
 
 class TransportPool:

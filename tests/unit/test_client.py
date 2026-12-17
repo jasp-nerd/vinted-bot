@@ -108,20 +108,6 @@ async def test_a_listing_at_exactly_the_lowest_price_still_matches(
         assert params["price_to"] == "80"
 
 
-async def test_only_new_searches_wait_behind_everything_else(
-    client: VintedClient, transport: ScriptedTransport
-) -> None:
-    """A seller lookup is what an alert already found is waiting for, and a homepage is
-    what every search on its site is waiting for."""
-    transport.queue(ok(recorded("catalogue_fr.json")))
-    transport.queue(ok(recorded("user_fr.json")))
-
-    await client.search("fr", {"search_text": "nike"})
-    await client.seller("fr", 1)
-
-    assert [request["ahead"] for request in transport.requests] == [True, False, True]
-
-
 async def test_search_names_the_market_and_the_visitor_it_belongs_to(
     client: VintedClient, transport: ScriptedTransport
 ) -> None:

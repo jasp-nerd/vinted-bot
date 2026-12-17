@@ -628,6 +628,7 @@
     try {
       const r = await (await fetch("/api/finds?" + params)).json();
       feed.insertAdjacentHTML("beforeend", r.html);
+      keep = Math.max(keep, feed.children.length);
       b.disabled = false;
       if (r.more) b.dataset.older = r.more; else b.parentElement.hidden = true;
     } catch (err) { b.disabled = false; toast("Couldn't load older finds. Try again.", { bad: true }); }
@@ -877,17 +878,19 @@ async function mark(card, value) {
   document.addEventListener("visibilitychange", () => { if (!document.hidden) document.title = baseTitle; });
   /* A page left open for days kept every find it was ever sent, photo and all, until the
    * browser slowed down. Past this many cards the oldest go, as long as they're below the
-   * screen, so nothing moves under whoever is reading; "Show older finds" brings them back. */
+   * screen, so nothing moves under whoever is reading; "Show older finds" brings them back,
+   * and what someone asked for that way stays. */
   const KEEP_CARDS = 120;
-  const keep = feed ? Math.max(KEEP_CARDS, feed.children.length) : 0;
+  let keep = feed ? Math.max(KEEP_CARDS, feed.children.length) : 0;
   function dropOldest() {
+    const older = $("[data-older]");
+    if (older && older.disabled) return; // loading: what comes back continues from the last card
     let dropped = false;
     while (feed.children.length > keep) {
       const last = feed.lastElementChild;
       if (!last.hidden && last.getBoundingClientRect().top < innerHeight) break;
       last.remove(); dropped = true;
     }
-    const older = $("[data-older]");
     if (dropped && older) { older.dataset.older = feed.lastElementChild.dataset.seq; older.parentElement.hidden = false; }
   }
   const liveFrom = feed && feed.dataset.live;
@@ -900,7 +903,7 @@ async function mark(card, value) {
     es.addEventListener("item", (ev) => {
       let it; try { it = JSON.parse(ev.data); } catch (e) { return; }
       if (feed.hidden) { location.reload(); return; }
-      if (!feed.hasAttribute("data-filtered")) {
+      if (!feed.hasAttribute("data-still")) {
         const tpl = document.createElement("template"); tpl.innerHTML = it.html.trim();
         const card = tpl.content.firstElementChild;
         if (card) {

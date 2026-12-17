@@ -3,7 +3,7 @@
 The editor and the setup show what a search would match right now, and a saved search's
 "Available now" page shows what already does. Those are real requests to Vinted, so they
 are spent carefully: identical parameters within a minute are answered from memory, and
-live requests are spaced out across the whole dashboard, so someone typing quickly cannot
+looks at Vinted are spaced out across the whole dashboard, so someone typing quickly cannot
 turn the preview into a burst that gets the address slowed down.
 """
 
@@ -23,9 +23,8 @@ from vinted_bot.vinted.models import Item
 
 CACHE_TTL_S = 60.0
 CACHE_SIZE = 32
-# Live preview requests are at least this far apart, dashboard-wide.
+# The dashboard looks at Vinted at most this often. One look reads one page per site.
 MIN_GAP_S = 4.0
-
 
 _Key = tuple[str, tuple[tuple[str, str], ...]]
 
@@ -83,32 +82,31 @@ class PreviewService:
     async def pages(self, searches: Sequence[tuple[str, dict[str, str]]]) -> list[list[Item]]:
         """The first page of each (site, parameters), in order, for a page someone opened.
 
-        It waits out the gap since the last live request, a few seconds at most, because a
-        page cannot ask again by itself. Raises `RestingError` after a refusal, whoever met
-        it, and otherwise the first site's error if one fails; what the others answered is
-        kept, so trying again does not ask them twice.
+        It waits out the gap, a few seconds at most, because a page cannot ask again by
+        itself. Raises `RestingError` after a refusal, whoever met it, and otherwise the
+        first site's error if one fails; what the others answered is kept, so trying again
+        does not ask them twice.
         """
         async with self._lock:
-            found = {
-                search: page
-                for search, (tld, params) in enumerate(searches)
-                if (page := self._cached(tld, params)) is not None
-            }
-            missing = [search for search in range(len(searches)) if search not in found]
-            if missing:
+            if any(self._cached(*search) is None for search in searches):
+                await asyncio.sleep(self._last_live + MIN_GAP_S - time.monotonic())
                 if rest_s := self._client.rest_s:
                     raise RestingError(rest_s)
-                await asyncio.sleep(self._last_live + MIN_GAP_S - time.monotonic())
             answers = await asyncio.gather(
-                *(self._ask(*searches[search]) for search in missing), return_exceptions=True
+                *(self._page(*search) for search in searches), return_exceptions=True
             )
-        for search, answer in zip(missing, answers, strict=True):
+        pages: list[list[Item]] = []
+        for answer in answers:
             if isinstance(answer, BaseException):
                 if rest_s := self._client.rest_s:
                     raise RestingError(rest_s) from answer
                 raise answer
-            found[search] = answer
-        return [found[search] for search in range(len(searches))]
+            pages.append(answer)
+        return pages
+
+    async def _page(self, tld: str, params: dict[str, str]) -> list[Item]:
+        cached = self._cached(tld, params)
+        return cached if cached is not None else await self._ask(tld, params)
 
     def _cached(self, tld: str, params: dict[str, str]) -> list[Item] | None:
         kept = self._cache.get(_key(tld, params))
@@ -135,6 +133,7 @@ def judge(
     excluded_everywhere: list[str] | None = None,
     blocked_sellers: frozenset[int] = frozenset(),
     rates: Mapping[str, Decimal] | None = None,
+    allow_promoted: bool = False,
 ) -> Outcome:
     """Run the search's cheap rules over a page of listings and count what each removed.
 
@@ -150,6 +149,7 @@ def judge(
             excluded_everywhere=excluded_everywhere or [],
             blocked_sellers=blocked_sellers,
             rates=rates,
+            allow_promoted=allow_promoted,
         ) or filters.check_deal(item, query, typical.get(item.currency or ""))
         if rejection is None:
             matched.append(item)

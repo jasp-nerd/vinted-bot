@@ -31,12 +31,12 @@ The defaults keep the load small even though checks are frequent:
 - One check every 5 seconds per search by default, never more than one a second. Vinted's
   search takes 15 to 30 seconds to show a new upload, so going faster than that gains little.
 - At most 8 requests a second leave the computer, everything together; any more wait their
-  turn. In November 2026 Vinted answered 12 searches a second from one address without complaint and
-  started refusing at 20.
+  turn. In November 2026 Vinted answered 12 searches a second from one address without
+  complaint and started refusing at 20.
 - One request per check for each country site the search covers. No walking through pages,
   no fetching every listing's detail page.
 - A search's **Available now** page reads one page per country site, only when someone opens
-  it, and at most once a minute. After Vinted refuses any request it asks nothing for ten
+  it, and keeps what it read for a minute. After Vinted refuses any request it asks nothing for ten
   minutes, or longer if Vinted says so.
 - A seller's public profile is read only for searches that filter on the seller (country,
   rating, reviews), only for listings that passed every other filter, and at most once a

@@ -11,7 +11,8 @@ becomes the text of its GitHub release, so write it for the people running the a
 - **See what's already on Vinted for a search**
   ([#61](https://github.com/jasp-nerd/vinted-bot/issues/61), thanks @Valendrew). Alerts
   only cover what's listed after you add a search. **Available now** on a search's page
-  shows what matches at this moment, cheapest first, with your own filters applied. It reads
+  shows what matches at this moment, cheapest first, by your filters on price, words and
+  condition. It reads
   one page per country site, only when you open it, and says when there may be more. After
   Vinted refuses a request, it pauses for ten minutes, or longer if Vinted asks.
 
@@ -22,7 +23,7 @@ becomes the text of its GitHub release, so write it for the people running the a
   profiles, listing pages, new sessions and the search editor's lookups used to go out on
   top of `VINTED_BOT_MAX_SEARCHES_PER_S`, so lowering it after Vinted blocked you did less
   than it promised. Most setups won't notice. If yours makes close to 8 requests a second,
-  checks come a little less often; what an alert is waiting for goes first.
+  checks come a little less often; what an alert is waiting for gets a head start.
 
 ### Fixed
 
@@ -30,6 +31,8 @@ becomes the text of its GitHub release, so write it for the people running the a
   ([#64](https://github.com/jasp-nerd/vinted-bot/issues/64), thanks @HMD-RT). It kept every
   new find and its photo until the browser slowed down. It now holds on to the newest ones
   and lets go of the oldest; **Show older finds** brings those back.
+- **Finds sorted by price or deal stay sorted.** New finds used to land on top whatever
+  they cost. They still pop up as they come in; reload the page to see them in place.
 
 ## [2.6.0] - 2026-12-07
 

@@ -100,6 +100,8 @@
   </div>
 </form>
 
+{# New finds go on top as they come in, which only fits every find, newest first. #}
+{% set live = not filtered and sort == "newest" %}
 <div class="resultline">
   {% if filtered %}
   <span>{% if more %}Showing the newest <b class="t-ink num" data-count>{{ items|length }}</b> that match, more below{% else %}<b class="t-ink num" data-count>{{ items|length }}</b> {{ "find matches" if items|length == 1 else "finds match" }}{% endif %}</span>
@@ -107,7 +109,7 @@
   <span><b class="t-ink num">{{ "{:,}".format(found_total) }}</b> {{ "find" if found_total == 1 else "finds" }} so far · <b class="t-ink num" data-today>{{ found_today }}</b> today</span>
   {% endif %}
   {% if show == "hidden" %}<span class="t-sm">Listings you hid. Open one's menu to put it back.</span>
-  {% elif app.searches_active %}<span class="row t-sm"><i class="pulse" aria-hidden="true"></i>New finds appear here on their own</span>
+  {% elif app.searches_active %}{% if live %}<span class="row t-sm"><i class="pulse" aria-hidden="true"></i>New finds appear here on their own</span>{% endif %}
   {% else %}<span class="row t-sm">{{ ui.icon("pause", "i-sm") }}Every search is paused, so nothing new comes in. <a href="{{ url('searches') }}">Resume one</a></span>{% endif %}
 </div>
 {% if not items %}
@@ -116,7 +118,7 @@
 {% else %}<div class="card card--pad stack"><h2 class="t-h2">Nothing matches</h2><p>No finds fit these filters. <a href="{{ url('home') }}">Show all finds</a></p></div>{% endif %}
 {% endif %}
 <div class="newpill" hidden data-newpill><button class="btn btn--primary btn--sm" type="button">{{ ui.icon("arrow-up", "i-sm") }}<span data-newpill-text>1 new find</span></button></div>
-<div class="feed" id="feed" aria-live="off" data-live="{{ latest_seq }}"{% if filtered %} data-filtered{% endif %}{% if show == "hidden" %} data-hidden-view{% endif %}>
+<div class="feed" id="feed" aria-live="off" data-live="{{ latest_seq }}"{% if not live %} data-still{% endif %}{% if show == "hidden" %} data-hidden-view{% endif %}>
   {% for it in items %}{{ ui.item_card(it, lazy=loop.index > 10) }}{% endfor %}
 </div>
 {# Hidden rather than left out: the page shows it once it lets go of its oldest cards. Sorted

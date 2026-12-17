@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import html
 from collections.abc import Callable, Iterator
 from decimal import Decimal
@@ -19,6 +20,8 @@ from vinted_bot.vinted.client import PER_PAGE, VintedClient
 from vinted_bot.vinted.errors import RateLimitedError
 from vinted_bot.vinted.session import SessionManager
 from vinted_bot.web import preview
+from vinted_bot.web.available import site_params
+from vinted_bot.web.preview import PreviewService, RestingError
 from vinted_bot.web.server import create_app
 
 MakeItem = Callable[..., dict[str, Any]]
@@ -26,7 +29,7 @@ MakeItem = Callable[..., dict[str, Any]]
 
 @pytest.fixture
 def vinted(db: Database, transport: ScriptedTransport) -> VintedClient:
-    return VintedClient(None, SessionManager(db, transport))
+    return VintedClient(None, SessionManager(db, transport, traffic=transport.traffic))
 
 
 @pytest.fixture
@@ -121,6 +124,43 @@ async def test_several_sites_are_read_once_each_and_sorted_together(
     assert places == sorted(places)
 
 
+async def test_the_copy_on_the_search_s_own_site_is_the_one_shown(
+    dashboard: TestClient, repo: Repo, transport: ScriptedTransport, make_item: MakeItem
+) -> None:
+    query_id = await _search(repo, extra_tlds=["be"])
+    transport.queue_catalog([make_item(1, photo_ts=0, title="Own site")])
+    transport.queue_catalog([make_item(1, photo_ts=0, title="Other site")])
+
+    page = _open(dashboard, query_id)
+
+    assert ("Own site" in page, "Other site" in page) == (True, False)
+
+
+async def test_prices_in_different_currencies_are_compared_by_what_they_are_worth(
+    dashboard: TestClient, repo: Repo, transport: ScriptedTransport, make_item: MakeItem
+) -> None:
+    await repo.set_state_value("exchange_rates", '{"fetched_at": 1, "rates": {"GBP": "0.8"}}')
+    query_id = await _search(repo, extra_tlds=["co.uk"])
+    euros = {"amount": "11.0", "currency_code": "EUR"}
+    pounds = {"amount": "10.0", "currency_code": "GBP"}
+    transport.queue_catalog(
+        [
+            make_item(1, photo_ts=0, title="Eleven euros")
+            | {"price": euros, "total_item_price": euros}
+        ]
+    )
+    transport.queue_catalog(
+        [
+            make_item(2, photo_ts=0, title="Ten pounds")
+            | {"price": pounds, "total_item_price": pounds}
+        ]
+    )
+
+    page = _open(dashboard, query_id)
+
+    assert page.index('title="Eleven euros"') < page.index('title="Ten pounds"')
+
+
 async def test_a_full_page_says_there_may_be_more(
     dashboard: TestClient, repo: Repo, transport: ScriptedTransport, make_item: MakeItem
 ) -> None:
@@ -169,6 +209,33 @@ async def test_a_minimum_price_starts_the_page_near_it(
 
     (request,) = _searches_sent(transport)
     assert Decimal("18.36") < Decimal(request["params"]["price_from"]) < Decimal("18.38")
+
+
+async def test_a_minimum_is_converted_for_a_site_with_another_currency(repo: Repo) -> None:
+    query = await repo.get_query(await _search(repo, min_total_price=Decimal(20)))
+    assert query is not None
+
+    # 16 pounds, less 0.56 and then 5%. Without a rate there is nothing to go by.
+    assert site_params(query, "co.uk", {"GBP": Decimal("0.8")})["price_from"] == "14.70"
+    assert "price_from" not in site_params(query, "co.uk", {})
+
+
+async def test_a_lowest_price_stored_with_a_comma_is_understood(
+    dashboard: TestClient, repo: Repo, transport: ScriptedTransport
+) -> None:
+    query_id = await repo.add_query(
+        name="Nike",
+        url="https://www.vinted.fr/catalog?search_text=nike",
+        tld="fr",
+        params={"search_text": "nike", "price_from": "19,50"},
+        poll_interval_s=60,
+        min_total_price=Decimal(20),
+    )
+
+    _open(dashboard, query_id)
+
+    (request,) = _searches_sent(transport)
+    assert Decimal("19.48") < Decimal(request["params"]["price_from"]) < Decimal("19.50")
 
 
 async def test_a_minimum_smaller_than_the_fee_starts_at_nothing(
@@ -240,6 +307,37 @@ async def test_the_break_is_ten_minutes_or_longer_if_vinted_asks(
         await vinted.search("fr", {"search_text": "nike"})
 
     assert vinted.rest_s == pytest.approx(rests, abs=2)
+
+
+async def test_a_refusal_while_it_waits_its_turn_stops_it(
+    transport: ScriptedTransport, vinted: VintedClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(preview, "MIN_GAP_S", 0.2)
+    previews = PreviewService(vinted)
+    await previews.listings("fr", {"search_text": "nike"})
+    opened = asyncio.create_task(previews.pages([("fr", {"search_text": "adidas"})]))
+    await asyncio.sleep(0)
+
+    transport.traffic.refused(None)
+
+    with pytest.raises(RestingError):
+        await opened
+    assert len(_searches_sent(transport)) == 1
+
+
+async def test_trying_again_asks_only_the_site_that_failed(
+    dashboard: TestClient, repo: Repo, transport: ScriptedTransport, make_item: MakeItem
+) -> None:
+    query_id = await _search(repo, extra_tlds=["be"])
+    transport.queue_catalog([make_item(1, photo_ts=0, title="From France")])
+    transport.queue_status(500)
+    transport.queue_catalog([make_item(2, photo_ts=0, title="From Belgium")])
+    _open(dashboard, query_id)
+
+    page = _open(dashboard, query_id)
+
+    assert ("From France" in page, "From Belgium" in page) == (True, True)
+    assert len(_searches_sent(transport)) == 3
 
 
 async def test_a_passing_error_offers_to_try_again(

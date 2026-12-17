@@ -66,10 +66,6 @@ _INVALID_TOKEN_CODES: Final = frozenset({100, "UNAUTHORIZED"})
 # The site caps this well below what you might ask for; 96 is what its own pages request.
 PER_PAGE = 96
 
-# After Vinted refuses any request, requests only someone's curiosity needs wait this long,
-# or longer if Vinted says so. Alerts have their own backoff.
-_REST_AFTER_REFUSAL_S = 600.0
-
 # A deleted listing's page answers 404; one taken down by Vinted can answer 410.
 _GONE_STATUSES: Final = frozenset({HTTPStatus.NOT_FOUND, HTTPStatus.GONE})
 
@@ -101,13 +97,11 @@ class VintedClient:
         self._sessions = sessions
         self._keep_raw = keep_raw
         self._rng = rng or random.Random()
-        # When the rest after the last refusal is over, on the monotonic clock.
-        self._rest_until = 0.0
 
     @property
     def rest_s(self) -> float:
-        """How much longer to leave Vinted alone after a refusal, for requests that can wait."""
-        return max(0.0, self._rest_until - time.monotonic())
+        """How much longer to ask Vinted nothing that can wait, after it refused something."""
+        return self._sessions.traffic.rest_s
 
     async def search(self, tld: str, params: dict[str, str]) -> list[Item]:
         """Return the current first page of a search, newest first.
@@ -136,11 +130,7 @@ class VintedClient:
             return await self._search(tld, params, per_page=per_page)
 
     async def _search(self, tld: str, params: dict[str, str], *, per_page: int) -> list[Item]:
-        query = urls.catalogue_params(params)
-        now = int(time.time())
-        query["price_from"] = _cache_missing_floor(query.get("price_from"), now)
-        query["per_page"] = str(per_page)
-        query["time"] = str(now - self._rng.randint(*_TIME_SKEW_RANGE_S))
+        query = {**urls.catalogue_params(params), "per_page": str(per_page)}
         return await self._request(
             tld, urls.catalog_endpoint(tld), "catalogue", query, self._read_items(tld)
         )
@@ -159,6 +149,7 @@ class VintedClient:
             {"localize": "false"},
             lambda response: _read_seller(response, tld),
             gone_ok=True,
+            ahead=True,
         )
 
     async def seller_items(self, tld: str, seller_id: int, per_page: int = 20) -> list[Item]:
@@ -190,7 +181,7 @@ class VintedClient:
             return parse_item_page(response.text, tld, item_id)
 
         return await self._request(
-            tld, urls.item_url(tld, item_id), "page", None, read, gone_ok=True
+            tld, urls.item_url(tld, item_id), "page", None, read, gone_ok=True, ahead=True
         )
 
     def _read_items(self, tld: str) -> Callable[[Response], list[Item]]:
@@ -260,6 +251,15 @@ class VintedClient:
             message=f"{site} is reachable from this computer and searches work.",
         )
 
+    def _as_of_now(self, query: dict[str, str]) -> dict[str, str]:
+        """A search's parameters with the ones that depend on when it is sent."""
+        now = int(time.time())
+        return {
+            **query,
+            "price_from": _cache_missing_floor(query.get("price_from"), now),
+            "time": str(now - self._rng.randint(*_TIME_SKEW_RANGE_S)),
+        }
+
     async def _request(
         self,
         tld: str,
@@ -269,56 +269,36 @@ class VintedClient:
         read: Callable[[Response], _T],
         *,
         gone_ok: bool = False,
-    ) -> _T:
-        """`_get`, remembering when Vinted refused (see `rest_s`)."""
-        try:
-            return await self._get(tld, url, style, params, read, gone_ok=gone_ok)
-        except (BlockedError, RateLimitedError) as exc:
-            asked = exc.retry_after if isinstance(exc, RateLimitedError) else None
-            rest = max(_REST_AFTER_REFUSAL_S, asked or 0.0)
-            self._rest_until = max(self._rest_until, time.monotonic() + rest)
-            raise
-
-    async def _get(
-        self,
-        tld: str,
-        url: str,
-        style: _RequestStyle,
-        params: dict[str, str] | None,
-        read: Callable[[Response], _T],
-        *,
-        gone_ok: bool,
+        ahead: bool = False,
     ) -> _T:
         """One GET through the site's session, read by `read`, with errors typed.
 
         `gone_ok` lets 404 and 410 through to `read` for callers to whom "not there" is
-        an answer. A refusal, whether in the status or in the body, marks the session as
-        failed so that replacing it is not mistaken for a replacement already done.
+        an answer; `ahead` is for what an alert waits for (see `Traffic`). A refusal marks
+        the session as failed, so that replacing it is not mistaken for a replacement
+        already done.
         """
-        session = await self._sessions.get(tld)
+        session = await self._sessions.take_turn(tld, ahead=ahead)
         transport = self._transport or self._sessions.transport_for(session)
         if style == "catalogue":
             headers = hdr.catalogue_headers(
                 tld, session.identity, locale=session.locale, anon_id=session.anon_id
             )
+            params = self._as_of_now(params or {})
         elif style == "api":
             headers = hdr.api_headers(tld, session.identity, referer=urls.site_root(tld))
         else:
             headers = hdr.page_headers(tld, session.identity)
 
+        started = time.monotonic()
         try:
             response = await transport.get(
-                url,
-                headers=headers,
-                cookies=session.cookie_header,
-                params=params,
-                # A seller or a listing page is what an alert already found is waiting for.
-                ahead=style != "catalogue",
+                url, headers=headers, cookies=session.cookie_header, params=params
             )
         except TransportError as exc:
             raise NetworkError(str(exc)) from exc
         if style == "catalogue":
-            telemetry.sample("vinted_search_ms", response.elapsed_s * 1000)
+            telemetry.sample("vinted_search_ms", (time.monotonic() - started) * 1000)
 
         try:
             if not (gone_ok and response.status_code in _GONE_STATUSES):
@@ -345,7 +325,7 @@ def raise_for_status(response: Response, tld: str) -> None:
         raise BlockedError(f"vinted.{tld} refused the request with {status}", status_code=status)
 
     if status == HTTPStatus.TOO_MANY_REQUESTS:
-        raise RateLimitedError(_retry_after(response))
+        raise RateLimitedError(response.retry_after)
 
     if status == HTTPStatus.NOT_FOUND:
         raise ApiChangedError(
@@ -414,16 +394,6 @@ def _catalog_failure(site: str, exc: VintedError) -> tuple[str, str]:
         f"{site} answered the search with something unexpected ({exc}). If this keeps "
         "happening, update the app."
     )
-
-
-def _retry_after(response: Response) -> float | None:
-    raw = response.headers.get("retry-after")
-    if raw is None:
-        return None
-    try:
-        return float(raw)
-    except ValueError:
-        return None
 
 
 def _json_object(response: Response, tld: str) -> dict[str, Any]:

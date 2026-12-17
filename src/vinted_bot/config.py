@@ -170,8 +170,8 @@ class Settings(BaseSettings):
         gt=0,
         description="At most this many requests to Vinted leave this computer per second: "
         "searches, seller profiles, listing pages and everything else together. Any more "
-        "wait their turn, new searches last. Vinted answered 12 searches a second from one "
-        "address without complaint and started refusing at 20.",
+        "wait their turn. Vinted answered 12 searches a second from one address without "
+        "complaint and started refusing at 20.",
     )
     request_timeout_s: float = Field(
         default=15.0, gt=0, description="Seconds to wait for Vinted before giving up on a request."
