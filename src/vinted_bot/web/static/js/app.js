@@ -878,8 +878,8 @@ async function mark(card, value) {
   document.addEventListener("visibilitychange", () => { if (!document.hidden) document.title = baseTitle; });
   /* A page left open for days kept every find it was ever sent, photo and all, until the
    * browser slowed down. Past this many cards the oldest go, as long as they're below the
-   * screen, so nothing moves under whoever is reading; "Show older finds" brings them back,
-   * and what someone asked for that way stays. */
+   * screen, so nothing moves under whoever is reading; "Show older finds" brings them back
+   * and raises the limit, so the next arrival doesn't undo it. */
   const KEEP_CARDS = 120;
   let keep = feed ? Math.max(KEEP_CARDS, feed.children.length) : 0;
   function dropOldest() {
@@ -917,7 +917,8 @@ async function mark(card, value) {
       }
       bumpNew(1);
       const text = `New find: ${it.title}, ${it.total}`;
-      toast(text, { img: it.photo, ms: 6000, action: "Show", onAction: () => { const c = $(`.item[data-item-id="${it.id}"]`, feed); if (c) quickview(c); } });
+      const card = $(`.item[data-item-id="${it.id}"]`, feed); // none on a page that stays as it is
+      toast(text, { img: it.photo, ms: 6000, ...(card && { action: "Show", onAction: () => quickview(card) }) });
       if (soundOn) chirp();
       if (document.hidden && "Notification" in window && Notification.permission === "granted") {
         try { new Notification(it.deal_pct && document.documentElement.dataset.dealBadges !== "off" ? `${it.deal_pct}% under typical: ${it.title}` : it.title, { body: `${it.total} incl. fees · ${it.search}`, icon: it.photo || undefined, tag: "vs-" + it.id }); } catch (e) { /* some browsers only allow this from a service worker */ }
