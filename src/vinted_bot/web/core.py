@@ -92,6 +92,7 @@ ROUTES = {
     "search_new": "/searches/new",
     "search_edit": "/searches/{id}/edit",
     "search_detail": "/searches/{id}",
+    "search_available": "/searches/{id}/available",
     "watchlist": "/watchlist",
     "alerts": "/alerts",
     "stats": "/stats",

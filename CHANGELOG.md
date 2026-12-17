@@ -6,6 +6,15 @@ becomes the text of its GitHub release, so write it for the people running the a
 
 ## [Unreleased]
 
+### Added
+
+- **See what's already on Vinted for a search**
+  ([#61](https://github.com/jasp-nerd/vinted-bot/issues/61), thanks @Valendrew). Alerts
+  only cover what's listed after you add a search. **Available now** on a search's page
+  shows what matches at this moment, cheapest first, with your own filters applied. It reads
+  one page per country site, only when you open it, and says when there may be more. After
+  Vinted refuses a request, it pauses for ten minutes, or longer if Vinted asks.
+
 ### Fixed
 
 - **The Finds page stays fast when you leave it open**

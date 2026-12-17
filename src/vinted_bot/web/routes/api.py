@@ -190,14 +190,7 @@ async def preview(request: Request) -> JSONResponse:
                 }
                 for item in outcome.matched[:3]
             ],
-            "receipt": [
-                {
-                    "label": views.REJECTION_WORDS.get(reason, (reason, "x"))[0],
-                    "icon": views.REJECTION_WORDS.get(reason, (reason, "x"))[1],
-                    "removed": count,
-                }
-                for reason, count in outcome.removed
-            ],
+            "receipt": views.removed_view(outcome.removed),
             "seller_filters": query.needs_seller_profile,
             "brand_names": brand_names(parsed.params, items),
         }

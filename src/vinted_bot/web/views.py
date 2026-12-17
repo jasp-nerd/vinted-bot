@@ -20,6 +20,7 @@ from vinted_bot.deals import STEAL_PCT
 from vinted_bot.deliver import contents, ntfy
 from vinted_bot.deliver.dispatcher import awaiting_pairing
 from vinted_bot.engine.health import INVALID_SEARCH, SearchHealth
+from vinted_bot.vinted.models import Item
 
 # The seven search colours the design validated for telling series apart, light theme
 # values. A stored colour that matches one is drawn through its CSS token, so it shifts
@@ -235,8 +236,6 @@ def search_chip(query_id: int | None, name: str | None, color: str | None) -> di
 def item_view(entry: FeedItem, now: int) -> dict[str, Any]:
     """A listing card. Only id, title, prices, link, age and search are always there."""
     item = entry.item
-    show_brand = item.brand if item.brand and item.brand.lower() not in item.title.lower() else None
-    meta = " · ".join(part for part in (show_brand, item.size, item.condition) if part)
     deal = entry.deal_pct
     total = item.total_price if item.total_price is not None else item.price
     stars = round(item.seller_rating * 5, 1) if item.seller_rating is not None else None
@@ -253,7 +252,7 @@ def item_view(entry: FeedItem, now: int) -> dict[str, Any]:
         "price": money(item.price, item.currency),
         "total": money(total, item.currency),
         "total_num": float(total) if total is not None else None,
-        "meta": meta,
+        "meta": _meta(item),
         "deal_pct": deal if deal is not None and deal >= DEAL_BADGE_MIN_PCT else None,
         "typical": money(entry.typical_price, item.currency) if entry.typical_price else None,
         "rating": stars,
@@ -268,6 +267,39 @@ def item_view(entry: FeedItem, now: int) -> dict[str, Any]:
         "tld": item.tld,
         "ai": _ai_chip(entry),
     }
+
+
+def _meta(item: Item) -> str:
+    """Brand, size and condition, as far as known; a brand already in the title is left out."""
+    show_brand = item.brand if item.brand and item.brand.lower() not in item.title.lower() else None
+    return " · ".join(part for part in (show_brand, item.size, item.condition) if part)
+
+
+def offer_view(item: Item) -> dict[str, Any]:
+    """A listing seen on Vinted but not stored, so without the actions a find has."""
+    return {
+        "url": item.url,
+        "title": item.title,
+        "photo": item.photo_url,
+        "price": money(item.price, item.currency),
+        "total": money(
+            item.total_price if item.total_price is not None else item.price, item.currency
+        ),
+        "meta": _meta(item),
+        "site": f"vinted.{item.tld}",
+    }
+
+
+def removed_view(removed: list[tuple[str, int]]) -> list[dict[str, Any]]:
+    """What each rule left out of a page of listings, in words."""
+    return [
+        {
+            "label": REJECTION_WORDS.get(reason, (reason, "x"))[0],
+            "icon": REJECTION_WORDS.get(reason, (reason, "x"))[1],
+            "removed": count,
+        }
+        for reason, count in removed
+    ]
 
 
 def _ai_chip(entry: FeedItem) -> dict[str, str] | None:
