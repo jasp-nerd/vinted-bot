@@ -69,7 +69,7 @@ When a service says "under one second", it means one second from the listing app
 This has two consequences:
 
 - Skipping that cache matters more than checking constantly. vinted-bot skips it and checks every 5 seconds, so its alerts usually arrive 15 to 35 seconds after the upload. Checking every second gains a few seconds at most and makes Vinted more likely to slow your connection down.
-- In the categories where people race, the winners are the ones who act fastest after a listing appears. That's usually autobuy, which is why resellers say alerts alone lose to it. More on this in [why you're never first on Vinted](/guides/why-youre-never-first-on-vinted/).
+- In the categories where people race, the winners are the ones who act fastest after a listing appears. That's usually autobuy, which is why resellers say alerts alone lose to it. More on this in [how to be first more often](/guides/get-notified-new-listings-vinted/#how-to-be-first-more-often).
 
 ## Where Vinted bots run
 

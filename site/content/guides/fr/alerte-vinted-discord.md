@@ -117,4 +117,4 @@ Vérifiez le prix maximum. Il inclut la protection acheteurs (en général 0,70 
 
 ## Un bot Vinted gratuit sans Discord ?
 
-Discord est le choix par défaut de beaucoup d'utilisateurs en France, mais Telegram marche tout aussi bien. Si vous n'utilisez pas Discord, voyez [bot Vinted gratuit sur Telegram](/guides/bot-vinted-telegram-gratuit/). L'appli de notifications ntfy, l'e-mail et les webhooks sont aussi disponibles, sous « More options » (plus d'options). Le [guide du bot Vinted gratuit](/guides/bot-vinted-gratuit/) couvre toute l'installation.
+Discord est le choix par défaut de beaucoup d'utilisateurs en France, mais Telegram marche tout aussi bien. Si vous n'utilisez pas Discord, voyez [bot Vinted gratuit sur Telegram](/guides/bot-vinted-telegram-gratuit/). L'appli de notifications ntfy, l'e-mail et les webhooks sont aussi disponibles, sous « More options » (plus d'options). Le [guide d'installation](/fr/install/) explique tout le reste.

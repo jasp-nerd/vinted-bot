@@ -106,7 +106,7 @@ Some practical habits help more than a faster bot:
 - Use the Buy button in the alert, which opens checkout directly, instead of the listing.
 - Turn on sound only for the alerts that matter (the deal tiers), so you react to those.
 
-[Why you're never first on Vinted](/guides/why-youre-never-first-on-vinted/) covers this in more depth.
+[How to be first more often](/guides/get-notified-new-listings-vinted/#how-to-be-first-more-often) covers this in more depth.
 
 ## The rules: Vinted, tax and your account
 

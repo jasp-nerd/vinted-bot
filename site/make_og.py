@@ -1,5 +1,5 @@
 """Draw the 1200x630 social image for each language: the headline from i18n meta.og_headline,
-a listing card with its price including fees, and Mags with a new alert.
+a listing card with its price including fees, on the same grid as the site.
 
 build.py calls ensure(), which only redraws an image when its words (or this script) changed,
 and keeps the results in site/assets/og/ so they are committed and reviewable. Run it directly
@@ -26,9 +26,10 @@ FONTS = SITE / "assets/fonts"
 SC = 2  # draw at 2x, then downsample
 W, H = 1200 * SC, 630 * SC
 TEAL = (0, 119, 130)
-LIGHT = (201, 240, 238)
+LINE = (226, 232, 232)
 AMBER = (249, 187, 66)
-INK = (21, 25, 26)
+INK = (13, 19, 20)
+GREY = (86, 97, 98)
 
 
 def s(v: float) -> int:
@@ -94,43 +95,58 @@ def faces():
 
 def draw(meta: dict, out: Path):
     gab, inter = faces()
-    im = Image.new("RGB", (W, H), TEAL)
+    im = Image.new("RGB", (W, H), "white")
     d = ImageDraw.Draw(im)
+
+    # The site's grid, its two rails, and a + where they meet the lines; one is lit.
+    for x in range(s(60), W, s(90)):
+        d.line((x, 0, x, H), fill=(243, 246, 246), width=SC)
+    for y in range(s(45), H, s(90)):
+        d.line((0, y, W, y), fill=(243, 246, 246), width=SC)
+    left, right, top_line, bottom = s(60), s(1140), s(45), s(585)
+    d.rectangle((left, top_line, right, bottom), outline=LINE, width=SC)
+    for x, y, lit in (
+        (left, top_line, True),
+        (right, top_line, False),
+        (left, bottom, False),
+        (right, bottom, False),
+    ):
+        colour, arm, width = (TEAL, s(10), s(3)) if lit else ((154, 167, 168), s(8), SC)
+        d.line((x - arm, y, x + arm, y), fill=colour, width=width)
+        d.line((x, y - arm, x, y + arm), fill=colour, width=width)
 
     icon = (
         Image.open(SITE / "assets/mags/mags-icon-512.png")
         .convert("RGBA")
-        .resize((s(52), s(52)), Image.LANCZOS)
+        .resize((s(44), s(44)), Image.LANCZOS)
     )
-    im.paste(icon, (s(64), s(58)), icon)
-    gab.draw(d, (s(128), s(84)), NAME, s(32), 800, "white", anchor="lm")
+    im.paste(icon, (s(100), s(86)), icon)
+    gab.draw(d, (s(156), s(108)), NAME, s(29), 760, INK, anchor="lm")
 
-    # Headline: up to four lines; the later ones must clear Mags in the lower middle.
+    # Headline: up to four lines, the first one on teal.
     lines = meta["og_headline"][:4]
-    limits = [s(770), s(770), s(700), s(520)]
-    if len(lines) < 4:
-        limits = limits[: len(lines) - 1] + [s(520)]
-    size = s(62)
-    while size > s(40) and any(gab.width(d, ln, size, 860) > lim for ln, lim in zip(lines, limits)):
+    size = s(64)
+    while size > s(40) and any(gab.width(d, ln, size, 760) > s(660) for ln in lines):
         size -= s(1)
-    step = int(size * 1.065)
-    y = s(150) + (4 - len(lines)) * step // 2
+    step = int(size * 1.08)
+    y = s(166) + (4 - len(lines)) * step // 2
     for i, line in enumerate(lines):
-        gab.draw(d, (s(64), y), line, size, 860, AMBER if i == 0 else "white")
+        if i == 0:
+            end = s(100) + gab.width(d, line, size, 760) + s(12)
+            d.rectangle((s(90), y + int(size * 0.06), end, y + int(size * 1.12)), fill=TEAL)
+        gab.draw(d, (s(100), y), line, size, 760, "white" if i == 0 else INK)
         y += step
 
     sub = meta["og_sub"][:2]
-    sub_size = s(26)
-    while sub_size > s(18) and any(inter.width(d, ln, sub_size, 450) > s(520) for ln in sub):
+    sub_size = s(25)
+    while sub_size > s(18) and any(inter.width(d, ln, sub_size, 450) > s(660) for ln in sub):
         sub_size -= s(1)
     for i, line in enumerate(sub):
-        inter.draw(
-            d, (s(64), s(448) + i * int(sub_size * 1.3)), line, sub_size, 450, (230, 250, 250)
-        )
+        inter.draw(d, (s(100), s(472) + i * int(sub_size * 1.4)), line, sub_size, 450, GREY)
 
     # Listing card on the right.
     card_meta = meta["og_card"]
-    cx, cy, cw = s(862), s(56), s(286)
+    cx, cy, cw = s(806), s(82), s(276)
     ph = int(cw * 1.33)
     card_h = ph + s(118)
     mask = Image.new("L", (cw, card_h), 0)
@@ -163,22 +179,18 @@ def draw(meta: dict, out: Path):
     while title_size > s(14) and inter.width(cd, card_meta["title"], title_size, 560) > cw - s(28):
         title_size -= s(1)
     inter.draw(cd, (s(16), ty), card_meta["title"], title_size, 560, INK)
-    inter.draw(cd, (s(16), ty + s(28)), card_meta["meta"], s(16), 420, (90, 101, 102))
+    inter.draw(cd, (s(16), ty + s(28)), card_meta["meta"], s(16), 420, GREY)
     end = inter.draw(cd, (s(16), ty + s(56)), card_meta["price"], s(25), 650, TEAL)
     inter.draw(cd, (end + s(8), ty + s(63)), card_meta["fees"], s(16), 420, TEAL)
 
     shadow = Image.new("L", (W, H), 0)
     ImageDraw.Draw(shadow).rounded_rectangle(
-        (cx, cy + s(14), cx + cw, cy + card_h + s(14)), radius=s(18), fill=90
+        (cx, cy + s(14), cx + cw, cy + card_h + s(14)), radius=s(18), fill=70
     )
     shadow = shadow.filter(ImageFilter.GaussianBlur(s(18)))
-    im.paste((0, 60, 66), (0, 0), shadow)
+    im.paste((13, 19, 20), (0, 0), shadow)
     im.paste(card, (cx, cy), mask)
-
-    mags = Image.open(SITE / "assets/mags/mags-alert.webp").convert("RGBA")
-    mh = s(300)
-    mags = mags.resize((int(mags.size[0] * mh / mags.size[1]), mh), Image.LANCZOS)
-    im.paste(mags, (s(596), H - mh + s(6)), mags)
+    d.rounded_rectangle((cx, cy, cx + cw, cy + card_h), radius=s(18), outline=LINE, width=SC)
 
     im = im.resize((1200, 630), Image.LANCZOS)
     out.parent.mkdir(parents=True, exist_ok=True)

@@ -115,4 +115,4 @@ Check the price limit. It includes buyer protection, so a limit of €20 rejects
 
 ## Prefer Telegram?
 
-Discord is the default for many people in France, the UK and the Netherlands, but Telegram is just as good and is the first choice in Italy and much of Germany. If you don't use Discord at all, see [Vinted alerts on Telegram](/guides/vinted-telegram-alerts/). The ntfy phone app, email and webhooks are also there, under More options. The [free Vinted bot guide](/guides/free-vinted-bot/) covers the full setup.
+Discord is the default for many people in France, the UK and the Netherlands, but Telegram is just as good and is the first choice in Italy and much of Germany. If you don't use Discord at all, see [Vinted alerts on Telegram](/guides/vinted-telegram-alerts/). The ntfy phone app, email and webhooks are also there, under More options. The [install guide](/install/) covers the full setup.

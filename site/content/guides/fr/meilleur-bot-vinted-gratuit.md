@@ -4,7 +4,7 @@ description: "Meilleur bot Vinted gratuit ou payant ? Prix en octobre 2026, vite
 slug: meilleur-bot-vinted-gratuit
 key: free-vs-paid
 date: 2026-10-30
-updated: 2026-11-21
+updated: 2026-12-26
 keywords:
   - meilleur bot vinted gratuit
   - meilleur bot vinted
@@ -12,7 +12,15 @@ keywords:
   - bot vinted avis
   - bot vinted essai gratuit
   - logiciel bot vinted
+  - bot vinted gratuit
+  - bot vinted 0 délai
 faq:
+  - q: "Existe-t-il un bot Vinted gratuit ?"
+    a: "Oui. vinted-bot est gratuit et open source (licence MIT), sans formule payante. Il surveille vos recherches Vinted et envoie les nouvelles annonces sur Discord, Telegram, votre téléphone ou un webhook. La contrepartie : il tourne sur votre propre ordinateur, donc les alertes n'arrivent que quand il est allumé."
+  - q: "Un bot Vinted gratuit sans Discord, c'est possible ?"
+    a: "Oui. vinted-bot fonctionne aussi avec Telegram, avec une notification sur le téléphone via l'appli gratuite ntfy (sans compte), par flux RSS, par webhook ou par e-mail."
+  - q: "Un bot Vinted 0 délai, ça existe ?"
+    a: "Non. Vinted ajoute les nouvelles annonces à sa recherche environ 15 à 30 secondes après leur mise en ligne, et aucun outil, payant ou gratuit, ne les voit avant. Le « 0 délai » se mesure à partir du moment où l'annonce apparaît dans la recherche, pas de la publication."
   - q: "Quel est le meilleur bot Vinted gratuit ?"
     a: "Pour des alertes sur des recherches précises, un bot open source que vous faites tourner vous-même, comme vinted-bot, fait gratuitement ce que font les services d'alerte payants. Sa contrepartie : l'ordinateur qui le fait tourner doit rester allumé."
   - q: "Combien coûte un bot Vinted ?"
@@ -37,6 +45,8 @@ Ce comparatif procède par catégories, sans classement ni marque. Les prix ont 
 | Services d'alerte seuls (bots Telegram, applis) | Alertes depuis leurs serveurs, souvent avec essai gratuit ou une recherche offerte | Environ 5 à 30 € par mois | Non |
 | Serveurs Discord avec moniteurs et achat automatique | Salons de monitoring, filtres prédéfinis, guides, achat en un clic | Environ 15 à 50 € par mois | Pour les fonctions d'achat |
 | Outils d'achat automatique et multi-comptes | Paiement automatique, offres, messages, plusieurs comptes | Environ 30 à 110 € par mois, formules haut de gamme jusqu'à 300 € | Oui |
+
+Les trois options gratuites sont très différentes. Les notifications de Vinted ne coûtent rien mais [arrivent souvent en retard, ou jamais](/guides/notification-vinted-ne-fonctionne-pas/). Sur un serveur communautaire, vous recevez la même chose que tous les autres membres, au même moment, sans choisir vos filtres. Un bot que vous faites tourner vous-même n'a pas ces limites, mais il lui faut un ordinateur qui reste allumé.
 
 ## Ce qui compte vraiment pour choisir
 
@@ -91,20 +101,26 @@ Si rien ne reste allumé chez vous et que vous ne voulez rien installer, un serv
 
 ## Où se situe vinted-bot
 
-vinted-bot est gratuit, open source (licence MIT) et s'en tient aux alertes. Il fait ce que font les services d'alerte à 5 à 30 € par mois :
+vinted-bot est gratuit, open source (licence MIT) et s'en tient aux alertes. Il peut être gratuit parce qu'il n'y a pas de serveur de notre côté : il tourne sur votre portable, votre ordinateur fixe, un Raspberry Pi ou un NAS, avec votre propre connexion internet. Il fait ce que font les services d'alerte à 5 à 30 € par mois :
 
 - Des alertes sur Discord, Telegram, ntfy sur votre téléphone, RSS ou webhook, ainsi que par e-mail et d'autres services.
 - Des limites de prix sur le total protection acheteurs comprise, des mots obligatoires et à exclure, des filtres sur la note, le nombre d'avis et le pays du vendeur, une liste de vendeurs bloqués et un badge bonne affaire.
 - Une même recherche sur plusieurs pays Vinted, des heures de silence, et des alertes de baisse de prix et de vente pour les annonces que vous surveillez.
 - Un état en clair pour chaque recherche, et un avertissement quand une recherche devient anormalement silencieuse.
 
-Il vérifie toutes les 5 secondes par défaut et n'achète jamais. Ses limites sont celles décrites plus haut : votre ordinateur doit rester allumé, et il ne battra pas l'achat automatique sur une annonce très convoitée.
+Il vérifie toutes les 5 secondes par défaut. Ses limites, avant de compter dessus :
+
+- **L'ordinateur doit rester allumé.** Un portable en veille n'envoie rien pendant sa veille.
+- **Votre connexion compte.** Vinted bloque plus souvent certaines adresses de datacenter ou de VPN que les connexions de particuliers. S'il vous ralentit, l'application patiente toute seule et le tableau de bord vous le dit.
+- **Il n'achète pas à votre place.** Chaque alerte a un bouton Acheter, et c'est vous qui appuyez. Il ne battra pas l'achat automatique sur une annonce très convoitée.
+
+La mise en route prend une dizaine de minutes : [installez-le](/fr/install/), collez une recherche Vinted dans le tableau de bord et choisissez où arrivent les alertes ([Telegram](/guides/bot-vinted-telegram-gratuit/) ou [Discord](/guides/alerte-vinted-discord/), par exemple).
 
 {{install}}
 
 ## Pour décider vite
 
-- Vous cherchez des articles, des tailles ou des objets de collection précis et vous avez un ordinateur, un Pi ou un NAS souvent allumé : commencez gratuit, avec le [guide du bot Vinted gratuit](/guides/bot-vinted-gratuit/).
+- Vous cherchez des articles, des tailles ou des objets de collection précis et vous avez un ordinateur, un Pi ou un NAS souvent allumé : commencez gratuit, avec le [guide d'installation](/fr/install/).
 - Rien ne reste allumé chez vous et vous ne voulez aucune installation : un service d'alerte payant, sans connexion à votre compte.
 - Vous revendez en volume dans des catégories disputées : l'achat automatique va vous tenter. Lisez d'abord les risques pour votre compte, et faites le calcul de marge avec [notre guide achat-revente](/guides/achat-revente-vinted/).
 

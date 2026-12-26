@@ -1,16 +1,25 @@
 {% extends "base.html" %}
+{%- import "_ui.html" as ui with context %}
 {% block main %}
-<div class="wrap page">
+{%- set first = guides[0] %}{% set empty = -(guides|length - 1) % 3 %}
+{% call ui.section(None, 'right', cls='top', inner='rails--flush') %}
+<div class="mid page-head">
   {% include "_crumbs.html" %}
-  <header class="head page__head">
-    <h1 class="h1 h1--page">{{ t.guides.h1 }}</h1>
-    <p class="lead">{{ t.guides.lead }}</p>
-  </header>
-  <ul class="guide-list">
-    {%- for g in guides %}
-    <li class="guide-card"><a href="{{ g.path }}"><span class="guide-card__title">{{ g.title }}</span><span class="guide-card__desc">{{ g.description }}</span><span class="guide-card__meta"><time datetime="{{ g.updated }}">{{ g.updated_h }}</time></span></a></li>
-    {%- endfor %}
-  </ul>
-  {% include "_install_cta.html" %}
+  <h1 class="h1">{{ t.guides.h1 }}</h1>
+  <p class="lead">{{ t.guides.lead }}</p>
 </div>
+<a class="cell first" href="{{ first.path }}">{{ ui.cover(first, True) }}<div><h2 class="h2">{{ first.title }}</h2><p>{{ first.summary }}</p><span class="more-link">{{ t.guides.read }} <span class="nudge" aria-hidden="true">→</span></span></div></a>
+<div class="cells three">
+  {%- for g in guides[1:] %}{{ ui.guide_card(g) }}{% endfor %}
+  {%- if empty %}
+  <aside class="cell cell--cta" style="--span: {{ empty }}" aria-label="{{ t.install_cta.title|a }}">
+    <p class="h3">{{ t.install_cta.title }}</p><p>{{ t.install_cta.text }}</p>
+    <a class="btn btn--brand" href="{{ prefix }}install/" data-umami-event="install-cta" data-umami-event-where="guides">{{ t.common.install }}</a>
+  </aside>
+  {%- endif %}
+</div>
+{% endcall %}
+{%- if not empty %}
+{% call ui.section(None, 'left') %}{% include "_install_cta.html" %}{% endcall %}
+{%- endif %}
 {% endblock %}

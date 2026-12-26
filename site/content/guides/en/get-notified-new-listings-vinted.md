@@ -1,10 +1,11 @@
 ---
-title: "How to get notified when a new item is listed on Vinted"
-description: "How to get notified when someone uploads on Vinted: saved searches, following sellers, and free alerts on Discord, Telegram or your phone, compared."
+title: "How to get notified when a new item is listed on Vinted, and be first"
+description: "How to get notified when someone uploads on Vinted: saved searches, following sellers, and free alerts on Discord, Telegram or your phone, and how to be first."
 slug: get-notified-new-listings-vinted
 key: get-notified
+seo_title: "How to get notified when a new item is listed on Vinted"
 date: 2026-10-30
-updated: 2026-11-21
+updated: 2026-12-26
 keywords:
   - how to get notifications when someone uploads on vinted
   - how to get vinted alerts
@@ -12,6 +13,8 @@ keywords:
   - vinted alert app
   - vinted notification new item
   - vinted email alerts
+  - how to be first on vinted
+  - why are vinted items sold so fast
 faq:
   - q: "How do I get notifications when someone uploads on Vinted?"
     a: "For one seller, follow them and Vinted notifies you when they upload. For a search, save it in the app, but those alerts are often late or missing. For dependable alerts, use an external tool such as vinted-bot, which checks your search every few seconds and messages you."
@@ -21,6 +24,10 @@ faq:
     a: "There are paid alert apps, typically a few euros a month. A free alternative is to run vinted-bot on a computer and get its alerts in Telegram or Discord on your phone."
   - q: "How fast are Vinted alerts?"
     a: "Vinted adds listings to its search about 15 to 30 seconds after upload, so any alert, official or not, comes after that. vinted-bot checks every 5 seconds by default, so you typically hear 15 to 35 seconds after a listing goes up."
+  - q: "Why are Vinted items sold so fast?"
+    a: "Underpriced listings in popular categories are watched by many people with alerts, and some resellers use autobuy bots that check out within seconds of a listing appearing in search. In less contested categories, items don't usually go that fast."
+  - q: "Why does newest first show old items on Vinted?"
+    a: "Bumped (promoted) listings and relisted items appear among new ones. Several users also reported in 2026 that newest first sometimes showed older items. Alert tools that compare listing ids can tell new listings from old ones."
 ---
 
 There are three ways to get notified when a new item is listed on Vinted: save the search in the Vinted app, follow the sellers you like, or use an alert tool that checks your search and messages you. The first two are built in and free but limited. The third is the only one that works reliably for a search, and it can be free too.
@@ -93,4 +100,22 @@ If an alert at 3am isn't worth waking up for, quiet hours hold alerts until morn
 
 ## Why no alert is instant
 
-Vinted adds new uploads to its search about 15 to 30 seconds after they're posted. Every alert, Vinted's own and every third-party tool, can only fire after that. Vinted also serves each search from a cache it refreshes every two minutes, so a tool that simply reloads the search can be up to two minutes behind. vinted-bot skips that cache and checks every 5 seconds, so its alerts usually arrive 15 to 35 seconds after the upload. A tool advertising "zero delay" is measuring from the moment the listing showed up in search, not from the upload. For collectors, size hunters and anyone hunting something specific, that's plenty. For underpriced electronics that resellers race for, it often isn't, and [why you're never first on Vinted](/guides/why-youre-never-first-on-vinted/) explains what helps.
+Vinted adds new uploads to its search about 15 to 30 seconds after they're posted. Every alert, Vinted's own and every third-party tool, can only fire after that. Vinted also serves each search from a cache it refreshes every two minutes, so a tool that simply reloads the search can be up to two minutes behind. vinted-bot skips that cache and checks every 5 seconds, so its alerts usually arrive 15 to 35 seconds after the upload. A tool advertising "zero delay" is measuring from the moment the listing showed up in search, not from the upload.
+
+## Why you're rarely first
+
+Even with fast alerts, some listings are gone before you open them. Apart from the delay above, there are three reasons:
+
+- **Some buyers aren't human.** In categories with easy resale value (consoles, phones, certain brands, trading cards), some resellers run autobuy bots that start checkout within seconds of a listing appearing in search.
+- **Newest first isn't strictly newest.** Listings that sellers pay to bump show up among the new ones, and relisted items look new because they technically are. vinted-bot skips bumped listings and compares listing ids, so old items aren't announced as new.
+- **Your search is too broad.** "Nike" sorted by newest first changes every few seconds. You'll never spot the one listing that matters.
+
+## How to be first more often
+
+- **Save your payment method and address in Vinted beforehand.** Once the alert arrives, the race is about seconds.
+- **Use the Buy button in the alert.** It goes straight to checkout. If you message the seller first, someone else may buy while you wait.
+- **Give your most important searches a sound** and keep the others silent, so you react to the right ones.
+- **Search common misspellings separately** ("carhart", "ralph loren"). Fewer people watch those.
+- **Know when sellers list.** It varies by category and country. vinted-bot's stats page shows finds per day and the busiest hours for your searches.
+
+Against autobuy on underpriced electronics, an alert gives you a chance, not a win. You'll do better in niches you know, sizes others skip, or collectibles where knowing the item matters more than speed. If you're a collector, a size hunter or a parent watching for a particular bundle, you're mostly competing with ordinary shoppers, and hearing within seconds puts you ahead of nearly all of them.

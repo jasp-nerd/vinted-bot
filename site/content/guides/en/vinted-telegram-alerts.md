@@ -111,4 +111,4 @@ Narrow the search, add words to skip, or use the deal filter so only listings we
 
 ## Telegram or Discord?
 
-Telegram is great if you already use it and want alerts you can forward or share with a group. If you prefer Discord, the [Discord webhook guide](/guides/vinted-discord-alerts-webhook/) is even quicker since there's no token step. Those two are the choices the app puts first. Under More options you'll also find the ntfy phone app, email and webhooks. The [free Vinted bot guide](/guides/free-vinted-bot/) covers the whole setup.
+Telegram is great if you already use it and want alerts you can forward or share with a group. If you prefer Discord, the [Discord webhook guide](/guides/vinted-discord-alerts-webhook/) is even quicker since there's no token step. Those two are the choices the app puts first. Under More options you'll also find the ntfy phone app, email and webhooks. The [install guide](/install/) covers the whole setup.

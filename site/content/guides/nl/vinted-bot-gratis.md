@@ -1,10 +1,10 @@
 ---
-title: "Gratis Vinted bot: melding bij nieuwe items zonder abonnement"
-description: "Gratis Vinted bot: krijg nieuwe items uit je zoekopdrachten op Discord, Telegram of je telefoon. Open source, geen abonnement, geen advertenties."
+title: "Gratis of betaalde Vinted bot: het eerlijke verschil"
+description: "Gratis of betaalde Vinted bot? Wat een gratis bot kan, wat betaalde bots per maand kosten, en wanneer betalen de moeite waard is."
 slug: vinted-bot-gratis
-key: free-bot
+key: free-vs-paid
 date: 2026-10-30
-updated: 2026-11-21
+updated: 2026-12-26
 keywords:
   - vinted bot gratis
   - vinted bot free
@@ -23,9 +23,22 @@ faq:
     a: "Deze niet. Automatisch kopen kan alleen met je ingelogde account, en daar komen accountblokkades vandaan. vinted-bot zet in elke melding een Kopen-knop, zodat jij zelf koopt."
 ---
 
-Ja, een Vinted bot kan gratis. vinted-bot is een gratis open-source app die je Vinted-zoekopdrachten in de gaten houdt en elk nieuw item naar Discord, Telegram of je telefoon stuurt, met de prijs die je echt betaalt. Het draait op je eigen computer in plaats van op de server van een ander bedrijf. Daarom kost het niets.
+Een gratis Vinted bot is genoeg als je meldingen wilt en een computer hebt die aan blijft. Betalen loont als je niets wilt installeren, of als je automatisch wilt kopen en het risico voor je account neemt.
 
-Hieronder: wat mensen bedoelen met "Vinted bot", welke gratis opties er zijn, hoe je in een minuut of tien begint, en de beperkingen die je moet kennen.
+vinted-bot is een gratis open-source app die je Vinted-zoekopdrachten in de gaten houdt en elk nieuw item naar Discord, Telegram of je telefoon stuurt, met de prijs die je echt betaalt. Het draait op je eigen computer in plaats van op de server van een ander bedrijf. Daarom kost het niets.
+
+## Gratis of betaald?
+
+|  | Gratis (vinted-bot) | Betaalde dienst |
+|---|---|---|
+| Prijs | Gratis | Ongeveer €5 tot €30 per maand voor meldingen, meer met autobuy |
+| Zoekopdrachten | Onbeperkt | Vaak beperkt bij goedkope pakketten |
+| Prijsgrens met kopersbescherming | Ja | Zelden |
+| Draait op | Je eigen computer, die aan moet blijven | Hun servers |
+| Automatisch kopen | Nee | Bij duurdere pakketten, met je Vinted-login |
+| Code in te zien | Ja, open source | Nee |
+
+Heb je een computer die het grootste deel van de dag aan staat, of een Pi of NAS, dan doet de gratis route hetzelfde als een meldingsdienst van €5 tot €30 per maand. Heb je niets dat aan blijft en wil je niets installeren, dan is een betaalde dienst een eerlijke keuze, want die draait op hun servers. Kies dan wel een dienst die niet om je Vinted-login vraagt. Hoe je meldingen instelt met wat Vinted zelf biedt, lees je in [Vinted melding bij een nieuw artikel](/guides/vinted-melding-nieuw-artikel/).
 
 ## Wat een "Vinted bot" meestal is
 
@@ -98,7 +111,3 @@ Vinted controleert adressen van datacenters en VPN's veel strenger dan gewone th
 ### Het koopt niet voor je
 
 Dat is bewust. Automatisch kopen vraagt om je ingelogde account, en zo raken accounts geblokkeerd. Meer daarover in [Is een Vinted bot toegestaan?](/guides/vinted-bot-toegestaan/).
-
-## Gratis of betaald?
-
-Heb je een computer die het grootste deel van de dag aan staat, of een Pi of NAS, dan doet de gratis route hetzelfde als een meldingsdienst van €5 tot €30 per maand. Heb je niets dat aan blijft en wil je niets installeren, dan is een betaalde dienst een eerlijke keuze, want die draait op hun servers. Kies dan wel een dienst die niet om je Vinted-login vraagt. Hoe je meldingen instelt met wat Vinted zelf biedt, lees je in [Vinted melding bij een nieuw artikel](/guides/vinted-melding-nieuw-artikel/).

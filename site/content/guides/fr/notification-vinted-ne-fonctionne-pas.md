@@ -95,4 +95,4 @@ Elle tourne aussi sur votre ordinateur : les alertes n'arrivent que s'il est all
 - Téléphone qui autorise Vinted, sans Concentration ni résumé qui les retiennent, sans optimisation de batterie pour Vinted.
 - Connecté, appli à jour.
 - Recherche sauvegardée revérifiée après les changements de 2026 : marques, filtres, tri.
-- Toujours pas fiable : passez à une alerte externe. Guides pour [Discord](/guides/alerte-vinted-discord/) et [Telegram](/guides/bot-vinted-telegram-gratuit/), ou commencez par le [guide du bot Vinted gratuit](/guides/bot-vinted-gratuit/).
+- Toujours pas fiable : passez à une alerte externe. Guides pour [Discord](/guides/alerte-vinted-discord/) et [Telegram](/guides/bot-vinted-telegram-gratuit/), ou commencez par [installer vinted-bot](/fr/install/).

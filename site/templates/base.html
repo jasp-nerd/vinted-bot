@@ -1,8 +1,9 @@
+{%- import "_ui.html" as ui with context -%}
 <!doctype html>
-<html lang="{{ lang }}" class="no-js" data-icons="{{ icons }}">
+<html lang="{{ lang }}" class="no-js">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>{{ page.title }}</title>
 <meta name="description" content="{{ page.description }}">
 {%- if page.noindex %}
@@ -12,9 +13,9 @@
 {%- for alt in page.hreflang %}
 <link rel="alternate" hreflang="{{ alt.hreflang }}" href="{{ alt.url }}">
 {%- endfor %}
+<link rel="alternate" type="text/markdown" href="{{ base_url }}{{ page.md }}">
 {%- endif %}
-<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#101515" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#ffffff">
 {%- if not page.noindex %}
 <meta property="og:type" content="{{ page.og_type or 'website' }}">
 <meta property="og:site_name" content="{{ name }}">
@@ -42,10 +43,32 @@
 <link rel="icon" href="/favicon.ico" sizes="48x48">
 <link rel="icon" href="/favicon-32.png" type="image/png" sizes="32x32">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<script>
+/* Before first paint: the theme, whether this is a phone or tablet (they can't run the app),
+   and whether anything may move (never with reduced motion). */
+(() => {
+  const h = document.documentElement, dark = matchMedia('(prefers-color-scheme: dark)');
+  h.classList.replace('no-js', 'js');
+  if (/iPhone|iPad|Android/i.test(navigator.userAgent) || (/Mac/.test(navigator.userAgent) && navigator.maxTouchPoints > 1)) h.classList.add('is-phone');
+  let choice = 'system';
+  try { choice = localStorage.getItem('theme') || 'system'; } catch {}
+  const apply = () => {
+    const on = choice === 'dark' || (choice === 'system' && dark.matches);
+    h.classList.toggle('dark', on);
+    h.dataset.theme = choice;
+    document.querySelector('meta[name="theme-color"]').content = on ? '#0b1112' : '#ffffff';
+  };
+  apply();
+  dark.addEventListener('change', apply);
+  window.setTheme = (c) => { choice = c; try { localStorage.setItem('theme', c); } catch {} apply(); };
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  h.classList.add('mo');
+  try { const k = `seen:${location.pathname}`; if (!sessionStorage.getItem(k)) { h.classList.add('enter'); sessionStorage.setItem(k, '1'); } } catch {}
+})();
+</script>
 <link rel="preload" href="{{ asset('fonts/Gabarito-latin.woff2') }}" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="{{ asset('fonts/Inter-latin.woff2') }}" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="{{ asset('css/site.css') }}">
-<script>document.documentElement.classList.replace('no-js', 'js');</script>
 <script defer src="{{ umami_script }}" data-website-id="{{ umami_website_id }}" data-domains="{{ host }}"></script>
 {%- if page.jsonld %}
 <script type="application/ld+json">{{ page.jsonld }}</script>
@@ -53,34 +76,36 @@
 </head>
 <body>
 <a class="skip" href="#main">{{ t.common.skip }}</a>
+{%- set en = '' if lang == 'en' else ' hreflang="en"'|safe %}
+{%- macro links() %}
+<li><a href="{{ home_anchor }}#how">{{ t.common.nav_features }}</a></li>
+<li><a href="{{ home_anchor }}#compare">{{ t.common.nav_compare }}</a></li>
+<li><a href="{{ guides_url }}"{% if page.section == 'guides' %} aria-current="page"{% endif %}>{{ t.common.nav_guides }}</a></li>
+{%- endmacro %}
+{%- macro languages() %}
+{%- for l in switcher %}
+<li><a href="{{ l.href }}" hreflang="{{ l.lang }}" lang="{{ l.lang }}"{% if l.current %} aria-current="true"{% endif %}>{{ l.name }}</a></li>
+{%- endfor %}
+{%- endmacro %}
 
-<header class="nav" data-nav>
+<header class="nav">
   <div class="wrap nav__row">
-    <a class="brand" href="{{ prefix }}" aria-label="{{ t.common.home_aria|a }}">
-      <img src="/assets/img/icon-96.webp" width="34" height="34" alt="">
-      <span>{{ name }}</span>
-    </a>
-    <nav aria-label="{{ t.common.nav_aria|a }}">
-      <ul class="nav__links">
-        <li><a href="{{ home_anchor }}#how">{{ t.common.nav_how }}</a></li>
-        <li><a href="{{ home_anchor }}#compare">{{ t.common.nav_compare }}</a></li>
-        <li><a href="{{ home_anchor }}#faq">{{ t.common.nav_faq }}</a></li>
-        {%- if guides_url %}
-        <li><a href="{{ guides_url }}"{% if page.section == 'guides' %} aria-current="page"{% endif %}>{{ t.common.nav_guides }}</a></li>
-        {%- endif %}
-      </ul>
-    </nav>
+    <a class="brand" href="{{ prefix }}" aria-label="{{ t.common.home_aria|a }}"><img src="/assets/img/icon-96.webp" width="28" height="28" alt=""><span>{{ name }}</span></a>
+    <nav class="nav__links" aria-label="{{ t.common.nav_aria|a }}"><ul>{{ links() }}</ul></nav>
     <div class="nav__end">
-      <details class="lang" data-lang>
-        <summary aria-label="{{ lang|upper }}, {{ t.common.language|a }}: {{ t.meta.name|a }}"><svg class="i" aria-hidden="true"><use href="{{ icons }}#i-globe"></use></svg><span>{{ lang|upper }}</span></summary>
-        <ul class="lang__menu">
-          {%- for l in switcher %}
-          <li><a href="{{ l.href }}" hreflang="{{ l.lang }}" lang="{{ l.lang }}"{% if l.current %} aria-current="true"{% endif %}>{{ l.name }}</a></li>
-          {%- endfor %}
-        </ul>
+      <details class="menu nav__lang" data-menu>
+        <summary class="btn btn--quiet" aria-label="{{ lang|upper }}, {{ t.common.language|a }}: {{ t.meta.name|a }}">{{ ui.icon('globe') }}{{ lang|upper }}</summary>
+        <ul class="menu__pop">{{ languages() }}</ul>
       </details>
-      <a class="btn btn--ghost nav__gh" href="{{ repo }}" data-umami-event="github" data-umami-event-where="nav" aria-label="{{ t.common.github_aria|a }}"><svg class="i" aria-hidden="true"><use href="{{ icons }}#i-github"></use></svg></a>
-      <a class="btn btn--primary btn--sm" href="{{ home_anchor }}#install" data-umami-event="install-cta" data-umami-event-where="nav">{{ t.common.install }}</a>
+      <a class="btn btn--quiet nav__gh" href="{{ repo }}" data-umami-event="github" data-umami-event-where="nav" aria-label="{{ t.common.github_aria|a }}">{{ ui.icon('github', 18) }}</a>
+      <a class="btn btn--ink" href="{{ prefix }}install/" data-umami-event="install-cta" data-umami-event-where="nav">{{ t.common.install }}</a>
+      <details class="menu nav__menu" data-menu>
+        <summary class="btn btn--quiet" aria-label="{{ t.common.menu|a }}"><span class="burger" aria-hidden="true"></span></summary>
+        <div class="menu__pop">
+          <ul>{{ links() }}<li><a href="{{ repo }}">GitHub</a></li></ul>
+          <ul class="nav__menu-lang">{{ languages() }}</ul>
+        </div>
+      </details>
     </div>
   </div>
 </header>
@@ -90,48 +115,73 @@
 </main>
 
 <footer class="footer">
-  <div class="wrap footer__grid">
-    <div class="footer__legal">
-      <a class="brand" href="{{ prefix }}"><img src="/assets/img/icon-96.webp" width="34" height="34" alt="" loading="lazy"><span>{{ name }}</span></a>
-      <p>{{ t.footer.legal_1 }}</p>
-      <p>{{ t.footer.legal_2 }}</p>
-    </div>
-    <div>
-      <h2>{{ t.footer.project }}</h2>
-      <ul>
-        <li><a href="{{ repo }}">{{ t.footer.source }}</a></li>
-        <li><a href="/changelog/"{% if lang != 'en' %} hreflang="en"{% endif %}>{{ t.footer.changelog }}</a>{% if lang != 'en' %} <span class="muted">(EN)</span>{% endif %}</li>
-        <li><a href="{{ prefix }}about/">{{ t.footer.about }}</a></li>
-        <li><a href="{{ repo }}/issues">{{ t.footer.report }}</a></li>
-        <li><a href="{{ kofi_footer }}" data-umami-event="kofi" data-umami-event-where="footer">{{ t.footer.coffee }}</a></li>
-        <li><a href="/llms.txt">{{ t.footer.llms }}</a></li>
-      </ul>
-    </div>
-    <div>
-      <h2>{{ t.footer.help }}</h2>
-      <ul>
-        {%- if guides_url %}
-        <li><a href="{{ guides_url }}">{{ t.footer.guides }}</a></li>
-        {%- endif %}
-        <li><a href="/docs/troubleshooting/"{% if lang != 'en' %} hreflang="en"{% endif %}>{{ t.footer.troubleshooting }}</a>{% if lang != 'en' %} <span class="muted">(EN)</span>{% endif %}</li>
-        <li><a href="/docs/self-hosting/"{% if lang != 'en' %} hreflang="en"{% endif %}>{{ t.footer.self_hosting }}</a>{% if lang != 'en' %} <span class="muted">(EN)</span>{% endif %}</li>
-        <li><a href="/docs/legal/"{% if lang != 'en' %} hreflang="en"{% endif %}>{{ t.footer.legal }}</a>{% if lang != 'en' %} <span class="muted">(EN)</span>{% endif %}</li>
-      </ul>
-    </div>
-    <div>
-      <h2>{{ t.common.language }}</h2>
-      <ul>
-        {%- for l in switcher %}
-        <li><a href="{{ l.href }}" hreflang="{{ l.lang }}" lang="{{ l.lang }}"{% if l.current %} aria-current="true"{% endif %}>{{ l.name }}</a></li>
-        {%- endfor %}
-      </ul>
+  <div class="wrap">
+    <div class="rails" data-join>
+      <span class="xh xh--l" aria-hidden="true"></span><span class="xh xh--r" aria-hidden="true"></span>
+      <div class="footer__top">
+        <div>
+          <a class="brand" href="{{ prefix }}"><img src="/assets/img/icon-96.webp" width="28" height="28" alt="" loading="lazy"><span>{{ name }}</span></a>
+          <p class="footer__tag">{{ t.footer.tag }}</p>
+        </div>
+        <div class="seg" role="group" aria-label="{{ t.common.theme|a }}">
+          {%- for v, ic in [('light', 'sun'), ('dark', 'moon'), ('system', 'monitor')] %}
+          <button type="button" data-theme-set="{{ v }}">{{ ui.icon(ic, 14) }}{{ t.common[v] }}</button>
+          {%- endfor %}
+        </div>
+      </div>
+      <div class="footer__cols">
+        <div>
+          <h2>{{ t.footer.product }}</h2>
+          <ul>
+            <li><a href="{{ prefix }}install/">{{ t.common.install }}</a></li>
+            <li><a href="{{ home_anchor }}#compare">{{ t.common.nav_compare }}</a></li>
+            <li><a href="/changelog/"{{ en }}>{{ t.footer.changelog }}</a></li>
+            <li><a href="{{ repo }}">{{ t.footer.source }}</a></li>
+          </ul>
+        </div>
+        <div>
+          <h2>{{ t.footer.help }}</h2>
+          <ul>
+            <li><a href="{{ guides_url }}">{{ t.footer.guides }}</a></li>
+            <li><a href="/docs/troubleshooting/"{{ en }}>{{ t.footer.troubleshooting }}</a></li>
+            <li><a href="/docs/self-hosting/"{{ en }}>{{ t.footer.self_hosting }}</a></li>
+            <li><a href="/docs/legal/"{{ en }}>{{ t.footer.legal }}</a></li>
+            <li><a href="{{ repo }}/issues">{{ t.footer.report }}</a></li>
+          </ul>
+        </div>
+        <div>
+          <h2>{{ t.footer.agents }}</h2>
+          <ul>
+            <li><a href="{{ home_anchor }}#ai">{{ t.hero.ai_btn }}</a></li>
+            <li><a href="/agents/"{{ en }}>{{ t.footer.developers }}</a></li>
+            <li class="not-phone"><a href="/llms.txt">llms.txt</a></li>
+            {%- if page.md %}
+            <li class="not-phone"><a href="{{ page.md }}">{{ t.common.view_md }}</a></li>
+            {%- endif %}
+          </ul>
+        </div>
+        <div>
+          <h2>{{ t.footer.project }}</h2>
+          <ul>
+            <li><a href="{{ prefix }}about/">{{ t.footer.about }}</a></li>
+            <li><a href="{{ kofi_footer }}" data-umami-event="kofi" data-umami-event-where="footer">{{ t.footer.coffee }}</a></li>
+          </ul>
+        </div>
+        <div>
+          <h2>{{ t.common.language }}</h2>
+          <ul>{{ languages() }}</ul>
+        </div>
+      </div>
+      <div class="footer__legal">
+        <p>{{ t.footer.legal_1 }}</p>
+        <p>{{ t.footer.legal_2 }} {{ t.footer.marks }}</p>
+      </div>
     </div>
   </div>
+  <div class="dots" aria-hidden="true"><img src="/assets/art/wordmark.svg" width="1830" height="300" alt="" loading="lazy"></div>
 </footer>
-
-{%- if page.i18n_json %}
-<script type="application/json" id="site-i18n">{{ page.i18n_json }}</script>
-{%- endif %}
+{{ logo.sprite() }}
+<script type="application/json" id="words">{{ words }}</script>
 <script src="{{ asset('js/site.js') }}" defer></script>
 </body>
 </html>

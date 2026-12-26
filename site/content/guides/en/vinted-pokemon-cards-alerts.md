@@ -100,4 +100,4 @@ Cards are the same in every country, but sellers aren't. The same search on vint
 
 ## Be realistic about speed
 
-A €2 Charizard in a lot listed by someone who doesn't know what they have will attract everyone. Alerts get you there within seconds of the listing appearing in search, but you can still lose to someone faster. You'll win far more often on less hyped sets, graded cards at fair prices and mixed lots that take a moment to read. For more on the race itself, see [why you're never first on Vinted](/guides/why-youre-never-first-on-vinted/).
+A €2 Charizard in a lot listed by someone who doesn't know what they have will attract everyone. Alerts get you there within seconds of the listing appearing in search, but you can still lose to someone faster. You'll win far more often on less hyped sets, graded cards at fair prices and mixed lots that take a moment to read. For more on the race itself, see [how to be first more often](/guides/get-notified-new-listings-vinted/#how-to-be-first-more-often).

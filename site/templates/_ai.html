@@ -1,0 +1,9 @@
+{#- "Or let your AI do it": every assistant in one row, and what it looks like. -#}
+<div class="split split--ai">
+  <div class="split__text">
+    <h2 class="h2" id="ai-title">{{ t.ai.title }}</h2>
+    <p class="lead">{{ t.ai.lead }}</p>
+    {{ ui.ai_picker(page.kind) }}
+  </div>
+  {% include "_chat.html" %}
+</div>

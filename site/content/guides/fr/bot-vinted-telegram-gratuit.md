@@ -111,4 +111,4 @@ Resserrez la recherche, ajoutez des mots à exclure, ou activez le filtre bonnes
 
 ## Telegram ou Discord ?
 
-Telegram est idéal si vous l'utilisez déjà et voulez des alertes à transférer ou à partager dans un groupe. Si vous préférez Discord, le [guide de l'alerte Vinted sur Discord](/guides/alerte-vinted-discord/) est encore plus rapide puisqu'il n'y a pas de token. Ce sont les deux choix que l'application propose en premier. Sous « More options » (plus d'options), vous trouverez aussi l'appli de notifications ntfy, l'e-mail et les webhooks. Le [guide du bot Vinted gratuit](/guides/bot-vinted-gratuit/) couvre toute l'installation.
+Telegram est idéal si vous l'utilisez déjà et voulez des alertes à transférer ou à partager dans un groupe. Si vous préférez Discord, le [guide de l'alerte Vinted sur Discord](/guides/alerte-vinted-discord/) est encore plus rapide puisqu'il n'y a pas de token. Ce sont les deux choix que l'application propose en premier. Sous « More options » (plus d'options), vous trouverez aussi l'appli de notifications ntfy, l'e-mail et les webhooks. Le [guide d'installation](/fr/install/) explique tout le reste.
