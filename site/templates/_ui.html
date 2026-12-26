@@ -27,13 +27,13 @@
 
 {#- "Set up with your AI": a menu with every assistant, all drawn alike. -#}
 {% macro ai_menu(where, up=False) %}
-<details class="menu ai-menu{{ ' menu--up' if up }}" data-menu>
+<details class="menu ai-menu not-phone{{ ' menu--up' if up }}" data-menu>
   <summary class="btn btn--ink btn--lg">{{ icon('sparkles', 18) }}{{ t.hero.ai_btn }}<span class="ai-menu__v">{{ icon('chevron-down') }}</span></summary>
   <div class="menu__pop">
     {%- for group in (True, False) %}
-    <p{% if group %} data-desktop{% endif %}>{{ t.ai.does if group else t.ai.talks }}</p>
+    <p>{{ t.ai.does if group else t.ai.talks }}</p>
     {%- for ai in ais if ai.does == group %}
-    <a {{ ai_link(ai, where) }}{% if group %} data-desktop{% endif %}>{{ logo(ai.logo, 18) }}{{ ai.name }}</a>
+    <a {{ ai_link(ai, where) }}>{{ logo(ai.logo, 18) }}{{ ai.name }}</a>
     {%- endfor %}
     {%- endfor %}
   </div>
@@ -44,7 +44,7 @@
 {% macro ai_picker(where) %}
 <div class="ais" data-ais>
   {%- for group in (True, False) %}
-  <div class="ais__group"{% if group %} data-desktop{% endif %}>
+  <div class="ais__group{{ ' not-phone' if group }}">
     <p>{{ t.ai.does if group else t.ai.talks }}</p>
     <ul class="cells">
       {%- for ai in ais if ai.does == group %}

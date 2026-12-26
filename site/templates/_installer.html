@@ -1,6 +1,7 @@
 {#- The installer: pick a computer, copy one line, and three pictures of what happens next. `full`
     adds Docker, NAS and the details only the install page needs. Every step is in the page, so it
-    can be read without scripts. -#}
+    can be read without scripts. A phone can't run any of it, so there the homepage only offers to
+    send the link on. -#}
 {%- set I = t.install %}
 {#- On the install page the steps come straight after the page title. #}
 {%- set h = "h2" if full else "h3" %}
@@ -37,11 +38,11 @@
 {%- endif %}
 {% endmacro %}
 {%- set systems = [('windows', I.os_windows, 'windows'), ('mac', I.os_mac, 'apple'), ('linux', I.os_linux, 'linux')] + ([('docker', I.os_docker, 'docker'), ('nas', I.os_nas, None)] if full else []) %}
-<div class="send" data-send hidden>
+<div class="send only-phone">
   <p>{{ t.hero.phone_note }}</p>
   <a class="btn btn--brand btn--lg" href="{{ prefix }}install/" data-get data-umami-event="install-cta" data-umami-event-where="phone"><span data-get-label>{{ t.common['get'] }}</span></a>
 </div>
-<div class="inst" data-installer data-loop>
+<div class="inst{{ '' if full else ' not-phone' }}" data-installer data-loop>
   <div class="pills">
     <div role="tablist" aria-label="{{ I.tabs_aria|a }}">
       {%- for os, label, lg in systems %}

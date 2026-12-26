@@ -38,9 +38,7 @@
         </div>
       </div>
 
-      <div class="phone-only" data-send hidden>
-        <p>{{ H.phone_note }}</p>
-      </div>
+      <p class="hero__note only-phone">{{ H.phone_note }}</p>
 
       <div class="hero__foot">
         {{ ui.ai_menu('hero', up=True) }}
@@ -49,7 +47,7 @@
           <li><a href="#places" title="{{ label }}" aria-label="{{ t.places.prefix }} {{ label }}">{{ logo(lg, 20) }}</a></li>
           {%- endfor %}
         </ul>
-        <a class="more-link" href="{{ repo }}" data-umami-event="github" data-umami-event-where="hero">{{ H.code }} <span class="nudge" aria-hidden="true">→</span></a>
+        <a class="more-link not-phone" href="{{ repo }}" data-umami-event="github" data-umami-event-where="hero">{{ H.code }} <span class="nudge" aria-hidden="true">→</span></a>
       </div>
       {{ ui.opened() }}
     </div>
@@ -156,7 +154,7 @@
 
 {% call ui.section('how', 'right', inner='rails--flush', label='how-title') %}
 <h2 class="h2 mid" id="how-title">{{ C.title }}</h2>
-<div class="cells three">
+<div class="cells three three--swipe">
   <div class="cell">
     <div class="art" aria-hidden="true">
       <div class="orbit">
@@ -187,6 +185,8 @@
     </div>
     <div class="cell__t"><h3 class="h3">{{ C.c3h }}</h3><p>{{ C.c3t }}</p></div>
   </div>
+</div>
+<div class="cells three">
   {%- for ic, h, p in [('globe', C.m1h, C.m1t), ('tag', C.m2h, C.m2t), ('sparkles', C.m3h, C.m3t)] %}
   <div class="cell cell--mini">{{ ui.icon(ic, 18) }}<div><h3>{{ h }}</h3><p>{{ p }}</p></div></div>
   {%- endfor %}
@@ -218,7 +218,7 @@
   <p class="lead">{{ t.install.lead }}</p>
 </div>
 {% set full = False %}{% include "_installer.html" %}
-<p class="inst__other"><a class="more-link" href="{{ prefix }}install/#docker">{{ t.install.other }} <span class="nudge" aria-hidden="true">→</span></a><a class="more-link" href="{{ prefix }}install/">{{ t.install.full }} <span class="nudge" aria-hidden="true">→</span></a></p>
+<p class="inst__other"><a class="more-link not-phone" href="{{ prefix }}install/#docker">{{ t.install.other }} <span class="nudge" aria-hidden="true">→</span></a><a class="more-link" href="{{ prefix }}install/">{{ t.install.full }} <span class="nudge" aria-hidden="true">→</span></a></p>
 {% endcall %}
 
 {% call ui.section('ai', 'left', label='ai-title') %}
@@ -240,7 +240,7 @@
 <p class="lead">{{ t.closer.lead }}</p>
 <div class="btns">
   <a class="btn btn--brand btn--lg" href="#install" data-get data-umami-event="install-cta" data-umami-event-where="closer"><span data-get-label>{{ t.common['get'] }}</span></a>
-  <a class="btn btn--ink btn--lg" href="{{ repo }}" data-umami-event="github" data-umami-event-where="closer">{{ ui.icon('github', 18) }}GitHub</a>
+  <a class="btn btn--ink btn--lg not-phone" href="{{ repo }}" data-umami-event="github" data-umami-event-where="closer">{{ ui.icon('github', 18) }}GitHub</a>
 </div>
 {% endcall %}
 {% endblock %}

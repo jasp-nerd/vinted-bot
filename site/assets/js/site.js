@@ -79,7 +79,7 @@
 
   /* ───────── Which computer is this? ───────── */
   const ua = navigator.userAgent;
-  const phone = /iPhone|iPad|Android/i.test(ua) || (/Mac/.test(ua) && navigator.maxTouchPoints > 1);
+  const phone = root.classList.contains('is-phone');
   const os = phone ? null : /Win/i.test(ua) ? 'windows' : /Mac/i.test(ua) ? 'mac' : /Linux|X11|CrOS/i.test(ua) ? 'linux' : null;
   const osName = { windows: 'Windows', mac: 'Mac', linux: 'Linux' }[os];
 
@@ -98,8 +98,8 @@
       } catch { /* closed the share sheet */ }
     });
   }
-  if (phone) $$('[data-send]').forEach((el) => { el.hidden = false; });
-  if (phone) $$('[data-desktop]').forEach((el) => { el.hidden = true; });
+  // An open first answer pushes the other questions off a small screen.
+  if (phone) $$('.faq details').forEach((el) => { el.open = false; });
 
   /* ───────── An AI opens with the instructions filled in. Nothing says whether it did, so they
      are on the clipboard too, and the page says so. "Copy prompt" then copies that AI's version:

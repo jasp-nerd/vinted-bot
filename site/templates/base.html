@@ -3,7 +3,7 @@
 <html lang="{{ lang }}" class="no-js">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>{{ page.title }}</title>
 <meta name="description" content="{{ page.description }}">
 {%- if page.noindex %}
@@ -44,10 +44,12 @@
 <link rel="icon" href="/favicon-32.png" type="image/png" sizes="32x32">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <script>
-/* Before first paint: the theme, and whether anything may move (never with reduced motion). */
+/* Before first paint: the theme, whether this is a phone or tablet (they can't run the app),
+   and whether anything may move (never with reduced motion). */
 (() => {
   const h = document.documentElement, dark = matchMedia('(prefers-color-scheme: dark)');
   h.classList.replace('no-js', 'js');
+  if (/iPhone|iPad|Android/i.test(navigator.userAgent) || (/Mac/.test(navigator.userAgent) && navigator.maxTouchPoints > 1)) h.classList.add('is-phone');
   let choice = 'system';
   try { choice = localStorage.getItem('theme') || 'system'; } catch {}
   const apply = () => {
@@ -152,9 +154,9 @@
           <ul>
             <li><a href="{{ home_anchor }}#ai">{{ t.hero.ai_btn }}</a></li>
             <li><a href="/agents/"{{ en }}>{{ t.footer.developers }}</a></li>
-            <li><a href="/llms.txt">llms.txt</a></li>
+            <li class="not-phone"><a href="/llms.txt">llms.txt</a></li>
             {%- if page.md %}
-            <li><a href="{{ page.md }}">{{ t.common.view_md }}</a></li>
+            <li class="not-phone"><a href="{{ page.md }}">{{ t.common.view_md }}</a></li>
             {%- endif %}
           </ul>
         </div>
