@@ -4,7 +4,7 @@ description: "Best Vinted bot? Free vs paid Vinted bots compared on price, speed
 slug: free-vs-paid-vinted-bots
 key: free-vs-paid
 date: 2026-10-30
-updated: 2026-11-21
+updated: 2026-12-26
 keywords:
   - best vinted bot
   - best vinted bot free
@@ -12,7 +12,11 @@ keywords:
   - vinted bot reviews
   - best vinted bot reddit
   - vinted bot price
+  - free vinted bot
+  - vinted bot free
 faq:
+  - q: "Is there a free Vinted bot?"
+    a: "Yes. vinted-bot is free and open source (MIT licence) with no paid tier. It watches your Vinted searches and sends new listings to Discord, Telegram, your phone or a webhook. The catch: it runs on your own computer, so alerts only arrive while that computer is on."
   - q: "What is the best Vinted bot?"
     a: "It depends on what you need. For alerts on specific searches, a free tool you run yourself or a cheap alert service covers it. For racing other resellers on underpriced items, people pay for autobuy, at a real risk to their account. No tool sees listings before Vinted's search does."
   - q: "How much do Vinted bots cost?"
@@ -37,6 +41,8 @@ This comparison uses categories instead of a ranking. Prices were checked on ven
 | Alert-only services (Telegram bots, phone apps) | Alerts from their servers, usually with a free trial or one free search | About €5 to €30 a month | No |
 | Discord groups with monitors and autobuy | Monitor channels, preset filters, guides, one-tap buying | About £20 to £50 a month | For the buying features |
 | Autobuy and multi-account tools | Automatic checkout, offers, messages, several accounts | About €30 to €110 a month, top plans have reached €300 | Yes |
+
+The three free options differ a lot. Vinted's own notifications cost nothing but [often arrive late or not at all](/guides/vinted-saved-search-notifications-not-working/). In a community server you get what everyone else gets, at the same moment, with no say in the filters. A bot you run yourself has no such limits, but it needs a computer that stays on.
 
 ## What actually matters when choosing
 
@@ -91,14 +97,20 @@ If you have nothing that stays on and don't want to install anything, a paid ale
 
 ## Where vinted-bot fits
 
-vinted-bot is free and open source (MIT), and it sticks to alerts. It does what the €5 to €30 a month alert services do:
+vinted-bot is free and open source (MIT), and it sticks to alerts. It can be free because there's no server on our side: it runs on your laptop, desktop, Raspberry Pi or NAS, over your own internet connection. It does what the €5 to €30 a month alert services do:
 
 - Alerts on Discord, Telegram, ntfy on your phone, RSS or a webhook, plus email and others.
 - Price limits on the total including buyer protection, words to require and skip, seller rating, reviews and country filters, a seller blocklist and a deal badge.
 - One search across several Vinted countries, quiet hours, and price-drop and sold alerts for listings you watch.
 - A plain-words status for every search, and a warning when a search goes quiet in a way that isn't normal.
 
-It checks every 5 seconds by default and never buys. Its limits are the ones above: your computer has to stay on, and it won't beat autobuy on a hyped listing.
+It checks every 5 seconds by default. Know its limits before you rely on it:
+
+- **Your computer has to stay on.** A laptop that sleeps sends nothing while it's asleep.
+- **Your connection matters.** Vinted challenges some datacenter and VPN addresses more than home connections. If it slows you down, the app waits by itself and the dashboard says so.
+- **It doesn't buy for you.** Each alert has a Buy button, and you tap it yourself. It won't beat autobuy on a hyped listing.
+
+Setting it up takes about ten minutes: [install it](/install/), paste a Vinted search into the dashboard, and choose where alerts go ([Telegram](/guides/vinted-telegram-alerts/) or [Discord](/guides/vinted-discord-alerts-webhook/), for example).
 
 {{install}}
 

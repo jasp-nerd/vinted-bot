@@ -1,0 +1,85 @@
+{#- The installer: pick a computer, copy one line, and three pictures of what happens next. `full`
+    adds Docker, NAS and the details only the install page needs. Every step is in the page, so it
+    can be read without scripts. -#}
+{%- set I = t.install %}
+{#- On the install page the steps come straight after the page title. #}
+{%- set h = "h2" if full else "h3" %}
+{%- macro steps(open_h, open_t, art, dash_h, paste_h=I.paste_h) %}
+<ol class="cells three">
+  <li class="cell"><div class="art" aria-hidden="true">{{ art }}</div><div class="cell__t"><{{ h }} class="h3"><i>1</i>{{ open_h }}</{{ h }}><p>{{ open_t }}</p></div></li>
+  <li class="cell"><div class="art" aria-hidden="true">
+    <div class="win win--term"><div class="win__bar"><i></i><i></i><i></i></div><div class="win__term">
+      <p class="hit" style="--at: .3s"><b>&gt;</b> <s></s></p>
+      {%- for line in [I.t1, I.t2, I.t3] %}
+      <p class="hit" style="--at: {{ 0.8 + loop.index0 * 0.6 }}s"><em>✓</em> {{ line }}</p>
+      {%- endfor %}
+    </div></div>
+  </div><div class="cell__t"><{{ h }} class="h3"><i>2</i>{{ paste_h }}</{{ h }}><p>{{ I.paste }}</p></div></li>
+  <li class="cell"><div class="art" aria-hidden="true">
+    <div class="win"><div class="win__bar"><i></i><i></i><i></i><span class="win__url">localhost:8000</span></div><div class="win__grid">
+      {%- for row in t.hero.searches[0].rows %}
+      <div class="hit" style="--at: {{ 2.6 + loop.index0 * 0.2 }}s"><img src="/assets/img/demo/{{ row.img }}.webp" width="240" height="360" alt="" loading="lazy"><b>{{ row.total }}</b></div>
+      {%- endfor %}
+    </div></div>
+  </div><div class="cell__t"><{{ h }} class="h3"><i>3</i>{{ dash_h }}</{{ h }}><p>{{ I.open_dashboard }}</p></div></li>
+</ol>
+{% endmacro %}
+{%- macro launcher(app) %}<div class="launch"><p>{{ ui.icon('search', 18) }}<span>{{ app }}</span></p><p><span class="tile">{{ ui.icon('terminal', 18) }}</span>{{ app }}</p></div>{% endmacro %}
+{%- macro keys() %}<div class="keys"><kbd>Ctrl</kbd><kbd>Alt</kbd><kbd>T</kbd></div>{% endmacro %}
+{%- macro more(update) %}
+{%- if full %}
+<div class="inst__more">
+  <details class="more"><summary>{{ I.good }}</summary><div class="more__a">{{ caller() }}</div></details>
+  {%- if update %}
+  <details class="more"><summary>{{ I.update_summary }}</summary><div class="more__a"><p>{{ I.update_text }}</p>{{ ui.code(update) }}</div></details>
+  {%- endif %}
+</div>
+{%- endif %}
+{% endmacro %}
+{%- set systems = [('windows', I.os_windows, 'windows'), ('mac', I.os_mac, 'apple'), ('linux', I.os_linux, 'linux')] + ([('docker', I.os_docker, 'docker'), ('nas', I.os_nas, None)] if full else []) %}
+<div class="send" data-send hidden>
+  <p>{{ t.hero.phone_note }}</p>
+  <a class="btn btn--brand btn--lg" href="{{ prefix }}install/" data-get data-umami-event="install-cta" data-umami-event-where="phone"><span data-get-label>{{ t.common['get'] }}</span></a>
+</div>
+<div class="inst" data-installer data-loop>
+  <div class="pills">
+    <div role="tablist" aria-label="{{ I.tabs_aria|a }}">
+      {%- for os, label, lg in systems %}
+      <button type="button" role="tab" id="tab-{{ os }}" aria-controls="{{ os }}" aria-selected="{{ 'true' if loop.first else 'false' }}"{% if not loop.first %} tabindex="-1"{% endif %} data-os="{{ os }}" data-umami-event="install-tab" data-umami-event-os="{{ os }}"><span class="pills__logo">{{ logo(lg, 14) if lg else ui.icon('server', 14) }}</span>{{ label }}</button>
+      {%- endfor %}
+    </div>
+  </div>
+  <div class="inst__box tab-stack">
+    <div role="tabpanel" id="windows" aria-labelledby="tab-windows" data-label="{{ I.os_windows|a }}">
+      {{ ui.code(cmd.ps, 'copy-install-windows') }}
+      {{ steps(I.win_h, I.win_1, launcher('PowerShell'), I.dash_h) }}
+      {% call more(cmd.ps_rm) %}<p>{{ I.win_bg }}</p><p>{{ I.win_3 }}</p><p>{{ I.win_fine }}</p>{% endcall %}
+    </div>
+    <div role="tabpanel" id="mac" aria-labelledby="tab-mac" data-label="{{ I.os_mac|a }}" hidden>
+      {{ ui.code(cmd.sh, 'copy-install-mac') }}
+      {{ steps(I.mac_h, I.mac_1, launcher('Terminal'), I.dash_h) }}
+      {% call more(cmd.sh_rm) %}<p>{{ I.mac_3 }}</p>{% endcall %}
+    </div>
+    <div role="tabpanel" id="linux" aria-labelledby="tab-linux" data-label="{{ I.os_linux|a }}" hidden>
+      {{ ui.code(cmd.sh, 'copy-install-linux') }}
+      {{ steps(I.linux_h, I.linux_1, keys(), I.dash_h) }}
+      {% call more(cmd.sh_rm) %}<p>{{ I.linux_pi }}</p><p>{{ I.linux_2 }}</p>{{ ui.code(cmd.linger) }}<p>{{ I.linux_3 }}</p>{{ ui.code(cmd.tunnel) }}<p>{{ I.python_fine }}</p>{% endcall %}
+    </div>
+    {%- if full %}
+    <div role="tabpanel" id="docker" aria-labelledby="tab-docker" data-label="{{ I.os_docker|a }}" hidden>
+      {{ ui.code(cmd.docker, 'copy-install-docker') }}
+      {{ steps(I.docker_h, I.docker_1, launcher('Terminal'), I.dash_go, I.docker_paste) }}
+      {% call more(None) %}<p>{{ I.docker_fine }}</p>{% endcall %}
+    </div>
+    <div role="tabpanel" id="nas" aria-labelledby="tab-nas" data-label="{{ I.os_nas|a }}" hidden>
+      <ul class="nas">
+        <li>{{ ui.icon('server', 24) }}<p>{{ I.nas_synology }}</p></li>
+        <li>{{ logo('unraid', 24) }}<p>{{ I.nas_unraid }}</p></li>
+        <li>{{ logo('umbrel', 24) }}<p>{{ I.nas_umbrel }}</p></li>
+        <li>{{ ui.icon('server', 24) }}<div><p>{{ I.nas_casa }}</p>{{ ui.code(repo_raw ~ '/deploy/casaos/docker-compose.yml') }}</div></li>
+      </ul>
+      <p class="nas__fine">{{ I.nas_fine }}</p>
+    </div>
+    {%- endif %}
+  </div>
+</div>

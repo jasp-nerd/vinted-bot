@@ -1,6 +1,22 @@
 # When it stops finding things
 
-## First: are you on the newest version?
+## Start in the dashboard
+
+Open the **Searches** tab. Every search says how it's doing, and why when you open it:
+
+| It says | What to do |
+|---|---|
+| **Running** or **Quiet** | Nothing. It works, and nothing new matched for a while. Expecting more? [See what it skipped](#ok-but-nothing-is-arriving). |
+| **Paused** or **Muted** | You switched it off. Switch it on again there. |
+| **Slowed down by Vinted** | Wait. It tries again by itself. [If it lasts for hours](#failing-with-403). |
+| **Can't reach Vinted** | Check this computer's internet connection. |
+| **Same results lately** | It restarts that search by itself. [If it lasts longer than an hour](#stale). |
+| **Waiting on Vinted** | [Update the app](self-hosting.md#updating). |
+
+No alerts, but new finds do show up in the dashboard? Then it's
+[the place they're sent to](#notifications-stopped-but-searches-are-fine).
+
+## Are you on the newest version?
 
 Vinted moved its search to a new address in September 2026. Versions before 2.0.0 still ask
 the old one and find nothing, or report errors such as a 404 or "malformed" on every search.
@@ -10,16 +26,11 @@ Check the version you run with `vinted-bot --version` (Docker:
 `docker compose exec vinted-bot vinted-bot --version`). The dashboard also says when a
 newer version is out.
 
-## Then: how is each search doing?
+## The same, on the command line
 
-The dashboard's Searches tab shows the state of every search next to its name, with a
-sentence saying why when you open it: **Running** or **Quiet** (working; quiet just means
-nothing new matched for a while), **Starting**, **Paused** or **Muted** (your doing),
-**Same results lately** (the watchdog's "stale", below), **Slowed down by Vinted** (403 or
-429), **Can't reach Vinted** (a network problem on this side) and **Waiting on Vinted**
-(an answer the app didn't expect). On the command line,
-`vinted-bot status` prints the same: each search with a one-word state, when it last
-succeeded, and what went wrong if anything did. With Docker, put
+`vinted-bot status` prints each search with a one-word state, when it last succeeded, and
+what went wrong if anything did. "Same results lately" is `stale` there, and "Slowed down by
+Vinted" is `failing` with a 403 or 429. With Docker, put
 `docker compose exec vinted-bot` in front of any `vinted-bot` command.
 
 ```

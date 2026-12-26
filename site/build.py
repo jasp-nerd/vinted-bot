@@ -3,13 +3,17 @@
     python3 site/build.py
 
 Sources:
-  site/templates/              Jinja layouts: base, home, guide, guides index, text page, 404
+  site/templates/              Jinja layouts: base, home, install, agents, guide, guides index, text page, 404
   site/i18n/<lang>.json        every UI string, one file per language (en is the source of truth)
   site/content/guides/<lang>/  guides as Markdown with YAML front matter
+  site/content/agents/         the reference on /agents/, one Markdown file per section
   site/assets/                 CSS, JS, fonts, images; CSS, JS, fonts and the icon sprite get a
                                content hash in their file name so they can be cached for a year
   site/static/                 files served from the root as they are (favicons, IndexNow key)
-  ../install.sh, install.ps1, llms.txt, CHANGELOG.md, docs/*.md   copied or rendered from the repo
+  ../llms.txt, CHANGELOG.md, docs/*.md   copied or rendered from the repo
+
+Every page also gets a Markdown version next to it (index.md, see mdtwin.py), and llms-full.txt
+holds everything an AI assistant needs in one file.
 
 Needs jinja2, markdown and PyYAML (plus Pillow and fontTools when a social image needs redrawing).
 If they aren't importable, the script re-runs itself with `uv run --with ...`, so a plain
@@ -23,8 +27,10 @@ import sys
 
 DEPS = ["jinja2", "markdown", "pyyaml", "pillow", "fonttools", "brotli"]
 try:
+    import fontTools  # noqa: F401
     import jinja2  # noqa: F401
     import markdown
+    import PIL  # noqa: F401
     import yaml
 except ImportError:
     if os.environ.get("VS_SITE_BUILD_REEXEC"):
@@ -56,6 +62,7 @@ SITE = Path(__file__).resolve().parent
 ROOT = SITE.parent
 DIST = SITE / "dist"
 sys.path.insert(0, str(SITE))
+import mdtwin
 from siteconfig import (
     BASE_URL,
     GOOGLE_SITE_VERIFICATION,
@@ -75,20 +82,102 @@ from siteconfig import (
 # Language order on the site: English is the root and x-default.
 LANG_ORDER = ["en", "fr", "de", "it", "es", "pl", "nl"]
 
-# Fixed facts about the hero demo listings; their words come from i18n demo.items.
-DEMO = [
-    ("straight-leg-jeans", 1, 24),
-    ("wool-coat", 2, 33),
-    ("vintage-windbreaker", 3, None),
-    ("denim-jacket", 1, None),
-    ("cable-knit-sweater", 2, 27),
-    ("trench-coat", 2, None),
-    ("kids-raincoat", 4, 31),
-    ("knitted-beanie", 2, None),
-    ("leather-jacket", 3, 24),
-    ("puffer-jacket", 3, None),
-    ("breton-top", 2, None),
-    ("suede-boots", 3, None),
+# What people paste, under our own address so it's short enough to read. nginx redirects both
+# scripts to the ones on GitHub, so they are never older than the repo.
+SH = f"curl -LsSf {BASE_URL}/install.sh | sh"
+COMMANDS = {
+    "sh": SH,
+    "sh_rm": f"{SH} -s -- --uninstall",
+    "ps": f'powershell -ExecutionPolicy ByPass -c "irm {BASE_URL}/install.ps1 | iex"',
+    "ps_rm": "powershell -ExecutionPolicy ByPass -c "
+    f"'$env:VINTED_BOT_UNINSTALL=1; irm {BASE_URL}/install.ps1 | iex'",
+    "linger": "sudo loginctl enable-linger $USER",
+    "tunnel": "ssh -L 8000:localhost:8000 pi@raspberrypi.local",
+    "docker": f"mkdir {NAME} && cd {NAME}\n"
+    f"curl -fsSLO {REPO_RAW}/docker-compose.yml\n"
+    "docker compose up -d",
+}
+
+# Where alerts can go, for the logo grid: the file in assets/logos, the name, and the colour
+# its name takes in the headline (None: the brand is black, so the text colour).
+PLACES = [
+    ("discord", "Discord", "#5865f2"),
+    ("telegram", "Telegram", "#229ed9"),
+    ("ntfy", "ntfy", "#317f6f"),
+    ("gmail", "email", "#ea4335"),
+    ("slack", "Slack", "#e01e5a"),
+    ("matrix", "Matrix", None),
+    ("signal", "Signal", "#3b45fd"),
+    ("mattermost", "Mattermost", "#1e6fd9"),
+    ("homeassistant", "Home Assistant", "#18a4d6"),
+    ("n8n", "n8n", "#ea4b71"),
+    ("rss", "RSS", "#ee802f"),
+    ("zapier", "Zapier", "#ff4f00"),
+]
+
+# The assistants that open with our instructions filled in. The first three are coding agents, which
+# can install it themselves; their addresses open the app on the visitor's computer. Formats:
+# learn.chatgpt.com/docs/reference/commands, code.claude.com/docs/en/deep-links and
+# cursor.com/docs/reference/deeplinks. None of them sends anything before the person presses Enter.
+AIS = [
+    {"name": "Codex", "logo": "codex", "does": True, "url": "codex://new?prompt="},
+    {"name": "Claude Code", "logo": "claude-code", "does": True, "url": "claude-cli://open?q="},
+    {
+        "name": "Cursor",
+        "logo": "cursor",
+        "does": True,
+        "url": "cursor://anysphere.cursor-deeplink/prompt?text=",
+    },
+    {"name": "ChatGPT", "logo": "chatgpt", "does": False, "url": "https://chatgpt.com/?q="},
+    {"name": "Claude", "logo": "claude", "does": False, "url": "https://claude.ai/new?q="},
+]
+
+# The picture on each guide's card, by the guide's `key`: a colour (see .cover in site.css) and one
+# to three tiles, each a logo, an icon or a photo from assets/img/demo.
+COVERS = {
+    "free-vs-paid": {"tone": "brand", "tiles": [("icon", "scale")]},
+    "get-notified": {
+        "tone": "tint",
+        "tiles": [("logo", "discord"), ("logo", "telegram"), ("logo", "ntfy")],
+    },
+    "discord": {"tone": "stone", "tiles": [("logo", "discord"), ("icon", "bell")]},
+    "telegram": {"tone": "tint", "tiles": [("logo", "telegram"), ("icon", "bell")]},
+    "notifications-not-working": {"tone": "sun", "tiles": [("icon", "wrench")]},
+    "bots-allowed": {"tone": "stone", "tiles": [("icon", "shield-check")]},
+    "buyer-protection": {"tone": "tint", "tiles": [("icon", "receipt")]},
+    "pokemon": {"tone": "sun", "tiles": [("icon", "cards")]},
+    "reselling": {
+        "tone": "stone",
+        "tiles": [
+            ("photo", "vintage-windbreaker"),
+            ("photo", "leather-jacket"),
+            ("photo", "chunky-sneakers"),
+        ],
+    },
+    "what-is-a-bot": {"tone": "ink", "tiles": [("icon", "bot")]},
+}
+
+# robots.txt allows everyone; these are named so that a reader (or a cautious crawler) can see
+# that AI search and assistants are welcome too.
+AI_BOTS = [
+    "OAI-SearchBot",
+    "ChatGPT-User",
+    "GPTBot",
+    "Claude-SearchBot",
+    "Claude-User",
+    "ClaudeBot",
+    "PerplexityBot",
+    "Perplexity-User",
+    "Google-Extended",
+    "Applebot-Extended",
+    "Meta-WebIndexer",
+    "Meta-ExternalFetcher",
+    "Meta-ExternalAgent",
+    "MistralAI-Index",
+    "MistralAI-User",
+    "Amzn-SearchBot",
+    "DuckAssistBot",
+    "CCBot",
 ]
 
 MONTHS = {
@@ -130,6 +219,20 @@ def prefix(lang: str) -> str:
 
 def absolute(path: str) -> str:
     return BASE_URL + path
+
+
+def twin(path: str) -> str:
+    """The Markdown version of the page at `path`."""
+    return path + "index.md"
+
+
+def money(amount: float, lang: str, decimals: int = 2) -> str:
+    """Euros the way each language writes them: €22.00, 22,00 €, € 22,00."""
+    n = f"{amount:.{decimals}f}"
+    if lang == "en":
+        return f"€{n}"
+    n = n.replace(".", ",")
+    return f"€\u00a0{n}" if lang == "nl" else f"{n}\u00a0€"
 
 
 def fmt_date(value: str, lang: str) -> str:
@@ -183,8 +286,15 @@ def trusted(obj, plain=False):
     if isinstance(obj, list):
         return [trusted(v, plain) for v in obj]
     if isinstance(obj, str):
-        return obj if plain else Markup(obj)
+        return obj if plain else Markup(obj.replace("<br>", " <br>"))
     return obj
+
+
+def summary(description: str) -> str:
+    """A guide's description without the opening that repeats its title for search engines:
+    "Are Vinted bots allowed? What the terms say" or "Vinted alerts: how to set them up"."""
+    rest = re.sub(r"^.{0,90}?\s?[?:] (?=.{40})", "", description)
+    return rest[0].upper() + rest[1:]
 
 
 def load_i18n() -> dict[str, dict]:
@@ -261,6 +371,30 @@ class Assets:
         return self.map.get(rel, "/assets/" + rel)
 
 
+class Logos:
+    """`logo('discord')` in a template draws a logo; base.html prints the ones a page used once,
+    as symbols, so a logo shown five times costs its paths once."""
+
+    def __init__(self):
+        self.used: dict[str, str] = {}
+
+    def __call__(self, name: str, size: int = 20) -> Markup:
+        if name not in self.used:
+            svg = (SITE / "assets/logos" / f"{name}.svg").read_text("utf-8").strip()
+            svg = svg.replace(' xmlns="http://www.w3.org/2000/svg"', "")
+            self.used[name] = re.sub(r"^<svg", f'<symbol id="l-{name}"', svg).replace(
+                "</svg>", "</symbol>"
+            )
+        return Markup(
+            f'<svg class="logo" width="{size}" height="{size}" aria-hidden="true">'
+            f'<use href="#l-{name}"></use></svg>'
+        )
+
+    def sprite(self) -> Markup:
+        symbols = "".join(self.used.values())
+        return Markup(f'<svg class="sprite" aria-hidden="true">{symbols}</svg>' if symbols else "")
+
+
 # ───────────────────────── Markdown ─────────────────────────
 
 
@@ -271,6 +405,11 @@ def md_renderer() -> markdown.Markdown:
             "toc": {"slugify": markdown.extensions.toc.slugify_unicode, "toc_depth": "2-3"}
         },
     )
+
+
+def contents(md: markdown.Markdown) -> list[dict]:
+    """The headings of the text `md` just converted, for the "On this page" list."""
+    return [{"id": tok["id"], "name": Markup(tok["name"])} for tok in md.toc_tokens]
 
 
 def split_front_matter(text: str) -> tuple[dict, str]:
@@ -293,6 +432,7 @@ class Site:
         self.assets = Assets()
         self.pages: list[dict] = []
         self.guides: dict[str, list[dict]] = {}  # lang -> guides, newest first
+        self.agent_docs = self.load_agent_docs()
         self.env = Environment(loader=FileSystemLoader(SITE / "templates"), autoescape=True)
         self.env.filters["a"] = lambda s: escape(str(s))
         self.env.filters["q"] = lambda s: urllib.parse.quote(str(s), safe="")
@@ -301,6 +441,12 @@ class Site:
             name=NAME,
             repo=REPO,
             repo_raw=REPO_RAW,
+            repo_blob=REPO_BLOB,
+            cmd=COMMANDS,
+            places=PLACES,
+            ais=AIS,
+            covers=COVERS,
+            money=money,
             kofi_footer=tracked(KO_FI, "footer"),
             base_url=BASE_URL,
             host=HOST,
@@ -310,6 +456,18 @@ class Site:
         )
 
     # ── content discovery ──
+
+    @staticmethod
+    def load_agent_docs() -> list[dict]:
+        docs = []
+        for slug in ("setup", "install", "cli", "data"):
+            meta, body = split_front_matter(
+                (SITE / "content/agents" / f"{slug}.md").read_text("utf-8")
+            )
+            for key, value in (("base", BASE_URL), ("raw", REPO_RAW), ("blob", REPO_BLOB)):
+                body = body.replace("{{" + key + "}}", value)
+            docs.append({"slug": slug, "body": body.strip(), **meta})
+        return docs
 
     def load_guides(self, content_dir: Path):
         by_lang: dict[str, list[dict]] = {}
@@ -329,6 +487,7 @@ class Site:
                     "body": body,
                     "title": meta["title"],
                     "description": meta["description"],
+                    "summary": summary(meta["description"]),
                     "slug": meta["slug"],
                     "key": meta["key"],
                     "date": date,
@@ -377,28 +536,31 @@ class Site:
             return versions[lang]["path"]
         return (versions.get("en") or candidates[0])["path"]
 
-    def rewrite_links(self, body_html: str, lang: str, source: str) -> str:
+    def localized(self, href: str, lang: str, source: str) -> str:
+        """A link as written in a guide, pointed at the version in the page's own language."""
         pfx = prefix(lang)
+        guides = f"{pfx}guides/" if self.guides.get(lang) else "/guides/"
+        gm = re.match(r"^/(?:[a-z]{2}/)?guides/([^/#?]+)/?(#.*)?$", href)
+        if gm:
+            target = self.guide_link(lang, gm.group(1))
+            if target is None:
+                print(
+                    f"  ! {source}: links to a guide that doesn't exist yet ({href}); "
+                    f"pointing it at the guides list for now"
+                )
+                return guides
+            return target + (gm.group(2) or "")
+        if re.match(r"^/(?:[a-z]{2}/)?guides/?$", href):
+            return guides
+        if href in ("/", "") or href.startswith(("/#", "/about/")):
+            return pfx + href.lstrip("/")
+        return href
 
+    def rewrite_links(self, body_html: str, lang: str, source: str) -> str:
         def fix(m: re.Match) -> str:
-            href = html.unescape(m.group(2))
-            new = href
-            gm = re.match(r"^/(?:[a-z]{2}/)?guides/([^/#?]+)/?(#.*)?$", href)
-            if gm:
-                target = self.guide_link(lang, gm.group(1))
-                if target is None:
-                    print(
-                        f"  ! {source}: links to a guide that doesn't exist yet ({href}); "
-                        f"pointing it at the guides list for now"
-                    )
-                    new = f"{pfx}guides/" if self.guides.get(lang) else "/guides/"
-                else:
-                    new = target + (gm.group(2) or "")
-            elif re.match(r"^/(?:[a-z]{2}/)?guides/?$", href):
-                new = f"{pfx}guides/" if self.guides.get(lang) else "/guides/"
-            elif href in ("/", "") or href.startswith("/#") or href.startswith("/about/"):
-                new = pfx + href.lstrip("/")
-            return f'{m.group(1)}="{escape(new)}"'
+            return (
+                f'{m.group(1)}="{escape(self.localized(html.unescape(m.group(2)), lang, source))}"'
+            )
 
         return re.sub(r'(href)="([^"]*)"', fix, body_html)
 
@@ -423,7 +585,15 @@ class Site:
                 og_title=t["meta"]["og_title"],
                 og_description=t["meta"]["og_description"],
                 sources=[SITE / "templates/home.html", SITE / f"i18n/{lang}.json"],
-                priority="1.0",
+            )
+            self.add(
+                kind="install",
+                lang=lang,
+                path=f"{prefix(lang)}install/",
+                alternates={l: f"{prefix(l)}install/" for l in self.langs},
+                title=t["install_page"]["title"],
+                description=t["install_page"]["desc"],
+                sources=[SITE / "templates/install.html", SITE / f"i18n/{lang}.json"],
             )
             self.add(
                 kind="about",
@@ -477,6 +647,14 @@ class Site:
                     sources=[],
                 )
 
+        self.add(
+            kind="agents",
+            lang="en",
+            path="/agents/",
+            title="vinted-bot for AI agents: llms.txt, CLI, webhook and RSS",
+            description="Everything an AI assistant or script needs to install vinted-bot, add Vinted searches and read the finds: a setup prompt, the command line, a signed webhook and RSS.",
+            sources=[SITE / "templates/agents.html", *(SITE / "content/agents").glob("*.md")],
+        )
         for slug, d in DOCS.items():
             self.add(
                 kind="doc",
@@ -548,7 +726,7 @@ class Site:
                     "operatingSystem": "Windows, macOS, Linux",
                     "softwareVersion": self.version,
                     "downloadUrl": PYPI,
-                    "installUrl": url + "#install",
+                    "installUrl": url + "install/",
                     "license": "https://opensource.org/licenses/MIT",
                     "isAccessibleForFree": True,
                     "offers": {"@type": "Offer", "price": "0", "priceCurrency": "EUR"},
@@ -664,38 +842,38 @@ class Site:
             "guides_url": guides_url,
             "home_anchor": "" if page["kind"] == "home" else prefix(lang),
             "crumbs": None,
+            "words": Markup(
+                json.dumps(
+                    {
+                        **{
+                            k: t_raw["common"][k]
+                            for k in ("copied", "copy_fail", "copied_sr", "copy_fail_sr")
+                        },
+                        "get_for": t_raw["hero"]["get_for"],
+                        "send": t_raw["hero"]["phone_btn"],
+                        "sent": t_raw["hero"]["phone_done"],
+                    },
+                    ensure_ascii=False,
+                ).replace("</", "<\\/")
+            ),
         }
         kind = page["kind"]
 
         if kind == "home":
-            items = [
-                dict(it, img=img, s=s, deal=deal)
-                for it, (img, s, deal) in zip(t["demo"]["items"], DEMO)
-            ]
-            ctx["demo"] = items
-            ctx["guides"] = self.guides.get(lang, [])
-            js = {
-                k: t_raw["demo"][k]
-                for k in (
-                    "match",
-                    "fees",
-                    "new",
-                    "under",
-                    "ages",
-                    "pause",
-                    "play",
-                    "copied",
-                    "copy_fail",
-                    "copied_sr",
-                    "copy_fail_sr",
-                )
-            }
-            js["items"] = [
-                dict(it, img=img, s=s, deal=deal)
-                for it, (img, s, deal) in zip(t_raw["demo"]["items"], DEMO)
-            ]
-            page["i18n_json"] = Markup(json.dumps(js, ensure_ascii=False).replace("</", "<\\/"))
+            ctx["versus_url"] = self.by_key["free-vs-paid"][lang]["path"]
+            text = mdtwin.home(t_raw, COMMANDS, self.version)
             template = "home.html"
+        elif kind == "install":
+            ctx["crumbs"] = [home, {"name": t_raw["install_page"]["h1"], "path": page["path"]}]
+            text = mdtwin.install_page(t_raw, COMMANDS)
+            template = "install.html"
+        elif kind == "agents":
+            ctx["crumbs"] = [home, {"name": t_raw["common"]["nav_agents"], "path": page["path"]}]
+            ctx["sections"] = [
+                dict(d, html=Markup(md_renderer().convert(d["body"]))) for d in self.agent_docs
+            ]
+            text = mdtwin.agents(self.agent_docs)
+            template = "agents.html"
         elif kind == "guide":
             g = page["guide"]
             ctx["crumbs"] = [
@@ -712,13 +890,11 @@ class Site:
             if has_cta:
                 cta = self.env.get_template("_install_cta.html").render(ctx)
                 body_html = body_html.replace("<!--INSTALL-CTA-->", cta)
-            words = len(re.sub(r"<[^>]+>", " ", body_html).split())
             gctx = dict(
                 g,
                 html=Markup(body_html),
                 has_cta=has_cta,
-                minutes=max(1, round(words / 200)),
-                toc=[{"id": tok["id"], "name": Markup(tok["name"])} for tok in md.toc_tokens],
+                toc=contents(md),
             )
             gctx["faq"] = [
                 {
@@ -736,10 +912,18 @@ class Site:
             ctx["g"] = gctx
             others = [o for o in self.guides[lang] if o is not g]
             ctx["related"] = others[:3]
+            text = mdtwin.guide(
+                g,
+                t_raw,
+                absolute(f"{prefix(lang)}install/"),
+                lambda href: self.localized(href, lang, g["slug"]),
+            )
             template = "guide.html"
         elif kind == "guides":
             ctx["crumbs"] = [home, {"name": t_raw["guides"]["h1"], "path": page["path"]}]
-            ctx["guides"] = self.guides[lang]
+            # The guide most people come for leads the page.
+            ctx["guides"] = sorted(self.guides[lang], key=lambda g: g["key"] != "free-vs-paid")
+            text = mdtwin.guides_index(t_raw, ctx["guides"])
             template = "guides_index.html"
         elif kind == "about":
             ctx["crumbs"] = [home, {"name": t_raw["about"]["h1"], "path": page["path"]}]
@@ -749,9 +933,9 @@ class Site:
                 "lead": t["about"]["lead"],
                 "html": Markup(body),
                 "cta": True,
-                "note": None,
                 "meta": None,
             }
+            text = mdtwin.about(t_raw)
             template = "page.html"
         elif kind in ("doc", "changelog"):
             ctx["crumbs"] = [
@@ -760,8 +944,10 @@ class Site:
             ]
             ctx["doc"] = self.render_markdown_page(page)
             ctx["crumbs"][-1]["name"] = ctx["doc"]["h1"]
+            text = ctx["doc"]["md"]
             template = "page.html"
         else:  # 404
+            text = None
             template = "404.html"
 
         page["crumbs"] = ctx["crumbs"]
@@ -775,13 +961,18 @@ class Site:
             page["article"] = {"date": page["guide"]["date"], "updated": page["guide"]["updated"]}
         page.setdefault("lastmod", last_changed(*page["sources"]) if page["sources"] else None)
         page["jsonld"] = None if page["noindex"] else self.jsonld(page, t_raw, og_image)
+        page["md"] = twin(page["path"]) if text else None
         ctx["page"] = page
+        ctx["logo"] = Logos()
         out = self.env.get_template(template).render(ctx)
         dest = DIST / page["path"].lstrip("/")
         if page["path"].endswith("/"):
             dest = dest / "index.html"
         dest.parent.mkdir(parents=True, exist_ok=True)
         dest.write_text(out, "utf-8")
+        if text:
+            page["text"] = mdtwin.with_head(page, text)
+            dest.with_name("index.md").write_text(page["text"], "utf-8")
 
     def render_markdown_page(self, page):
         if page["kind"] == "changelog":
@@ -800,10 +991,10 @@ class Site:
                 "h1": "What's new",
                 "lead": Markup(
                     "Every release of vinted-bot, newest first. To update, run the install command again "
-                    '(see <a href="/#install">install</a>), or follow the <a href="/docs/self-hosting/#updating">update notes</a>.'
+                    '(see <a href="/install/">install</a>), or follow the <a href="/docs/self-hosting/#updating">update notes</a>.'
                 ),
                 "html": Markup(body),
-                "note": None,
+                "md": f"# What's new\n\n{self.absolute_doc_links(text, 'CHANGELOG.md')}",
                 "cta": False,
                 "meta": Markup(
                     f'Current version: {self.version}. Also on <a href="{REPO}/releases">GitHub releases</a>.'
@@ -826,35 +1017,39 @@ class Site:
             "html": Markup(body),
             "cta": True,
             "meta": meta,
-            "note": "This page is only available in English." if False else None,
+            "toc": contents(md),
+            "md": f"# {h1}\n\n{self.absolute_doc_links(text, d['src'])}",
         }
 
-    def rewrite_doc_links(self, body_html: str, src: str) -> str:
-        base = Path(src).parent
+    @staticmethod
+    def doc_link(href: str, src: str, image: bool = False) -> str:
+        """Where a relative link in one of the repo's Markdown files points on the site."""
+        if re.match(r"^[a-z]+:|^#|^/", href):
+            return href
+        path, _, frag = href.partition("#")
+        target = os.path.normpath(Path(src).parent / path)
+        frag = f"#{frag}" if frag else ""
+        slug = Path(target).stem
+        if target.startswith("docs/") and slug in DOCS:
+            return f"/docs/{slug}/{frag}"
+        if target == "CHANGELOG.md":
+            return f"/changelog/{frag}"
+        if target == "llms.txt":
+            return "/llms.txt"
+        return f"{REPO_RAW}/{target}" if image else f"{REPO_BLOB}/{target}{frag}"
 
+    def rewrite_doc_links(self, body_html: str, src: str) -> str:
         def fix(m: re.Match) -> str:
-            attr, href = m.group(1), html.unescape(m.group(2))
-            if re.match(r"^[a-z]+:|^#|^/", href):
-                return m.group(0)
-            path, _, frag = href.partition("#")
-            target = os.path.normpath(base / path) if path else None
-            frag = f"#{frag}" if frag else ""
-            new = None
-            if target:
-                slug = Path(target).stem
-                if target.startswith("docs/") and slug in DOCS:
-                    new = f"/docs/{slug}/{frag}"
-                elif target == "CHANGELOG.md":
-                    new = f"/changelog/{frag}"
-                elif target in ("install.sh", "install.ps1", "llms.txt"):
-                    new = f"/{target}"
-                elif attr == "src":
-                    new = f"{REPO_RAW}/{target}"
-                else:
-                    new = f"{REPO_BLOB}/{target}{frag}"
-            return f'{attr}="{escape(new or href)}"'
+            href = self.doc_link(html.unescape(m.group(2)), src, image=m.group(1) == "src")
+            return f'{m.group(1)}="{escape(href)}"'
 
         return re.sub(r'(href|src)="([^"]*)"', fix, body_html)
+
+    def absolute_doc_links(self, text: str, src: str) -> str:
+        def fix(m: re.Match) -> str:
+            return f"]({self.doc_link(m.group(1), src)}"
+
+        return mdtwin.absolute_links(re.sub(r"\]\(([^)\s]+)", fix, text))
 
     # ── root files ──
 
@@ -864,23 +1059,63 @@ class Site:
             for f in static.iterdir():
                 if f.is_file() and f.name != ".DS_Store":
                     shutil.copyfile(f, DIST / f.name)
-        for name in ("install.sh", "install.ps1"):
-            shutil.copyfile(ROOT / name, DIST / name)
-        llms = (ROOT / "llms.txt").read_text("utf-8").rstrip() + "\n"
-        lines = ["", "## Guides on the website", ""]
-        for lang in self.langs:
-            for g in self.guides.get(lang, []):
-                lines.append(
-                    f"- [{g['title']}]({absolute(g['path'])}) ({lang}): {g['description']}"
-                )
-        lines += ["", "## Help pages on the website", ""]
-        for slug, d in DOCS.items():
-            lines.append(
-                f"- [{d['title'].split(' | ')[0]}]({absolute(f'/docs/{slug}/')}): {d['description']}"
+        by_kind = {
+            kind: [p for p in self.pages if p["kind"] == kind and p["lang"] == "en"]
+            for kind in ("home", "install", "agents", "guide", "doc")
+        }
+        llms = mdtwin.absolute_links((ROOT / "llms.txt").read_text("utf-8")).rstrip()
+
+        def entry(p: dict) -> str:
+            title = p["title"].removesuffix(f" | {NAME}")
+            return f"- [{title}]({absolute(p['md'])}): {p['description']}"
+
+        index = "\n".join(
+            [
+                "## This website as Markdown",
+                "",
+                f"Everything below in one file: {BASE_URL}/llms-full.txt",
+                "",
+                *(entry(p) for kind in ("home", "install", "agents") for p in by_kind[kind]),
+                *(
+                    f"- [{d['title']}]({BASE_URL}/agents/{d['slug']}.md): {d['description']}"
+                    for d in self.agent_docs
+                ),
+                "",
+                "## Help pages",
+                "",
+                *(entry(p) for p in by_kind["doc"]),
+                "",
+                "## Guides",
+                "",
+                *(entry(p) for p in by_kind["guide"]),
+                "",
+                "## Guides in other languages",
+                "",
+                *(
+                    f"- [{self.i18n[lang]['meta']['name']}]({absolute(twin(prefix(lang) + 'guides/'))})"
+                    for lang in self.langs
+                    if lang != "en" and self.guides.get(lang)
+                ),
+            ]
+        )
+        (DIST / "llms.txt").write_text(f"{llms}\n\n{index}\n", "utf-8")
+        # The guide for assistants first, then every English page; the home page repeats the
+        # install steps the guide already has, so it stays out.
+        everything = [
+            llms,
+            *(p["text"] for kind in ("agents", "doc", "guide") for p in by_kind[kind]),
+        ]
+        (DIST / "llms-full.txt").write_text("\n\n---\n\n".join(everything) + "\n", "utf-8")
+        (DIST / "agents.md").write_text(by_kind["agents"][0]["text"], "utf-8")
+        for d in self.agent_docs:
+            (DIST / "agents" / f"{d['slug']}.md").write_text(
+                f"# {d['title']}\n\n{d['body']}\n", "utf-8"
             )
-        (DIST / "llms.txt").write_text(llms + "\n".join(lines) + "\n", "utf-8")
+        agents = "\n".join(f"User-agent: {bot}" for bot in ("*", *AI_BOTS))
         (DIST / "robots.txt").write_text(
-            f"User-agent: *\nAllow: /\n\nSitemap: {BASE_URL}/sitemap.xml\n", "utf-8"
+            f"{agents}\nContent-Signal: search=yes, ai-input=yes, ai-train=yes\nAllow: /\n\n"
+            f"Sitemap: {BASE_URL}/sitemap.xml\n",
+            "utf-8",
         )
 
     def write_sitemap(self):

@@ -1,0 +1,10 @@
+{#- What setting it up with an assistant looks like. No brand on it: it's whichever one you use. -#}
+<div class="chat" aria-hidden="true">
+  <div class="win__bar"><i></i><i></i><i></i><span>{{ t.ai.name }}</span></div>
+  <div class="chat__body" data-film data-loop>
+    {%- set me, done, ask, answer, last = t.ai.chat %}
+    {%- for who, line in [('me', me), ('done', done), ('ai', ask), ('me', answer), ('ai', last)] %}
+    <{{ 'ul' if who == 'done' else 'p' }} class="hit {{ who }}" style="--at: {{ 0.3 + loop.index0 * 1.1 }}s">{% if who == 'done' %}{% for d in line %}<li>{{ ui.icon('check', 13) }}{{ d }}</li>{% endfor %}{% else %}{{ line }}{% endif %}</{{ 'ul' if who == 'done' else 'p' }}>
+    {%- endfor %}
+  </div>
+</div>

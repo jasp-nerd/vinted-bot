@@ -1,10 +1,10 @@
 ---
-title: "Bot de Vinted gratis: alertas de artículos nuevos sin pagar"
-description: "Bot de Vinted gratis y de código abierto: recibe los artículos nuevos de tus búsquedas en Telegram, Discord o el móvil. Sin suscripción ni publicidad."
+title: "Bot de Vinted gratis o de pago: la comparación honesta"
+description: "¿Bot de Vinted gratis o de pago? Qué hace un bot gratuito, cuánto cuestan al mes los de pago y cuándo merece la pena pagar."
 slug: bot-vinted-gratis
-key: free-bot
+key: free-vs-paid
 date: 2026-10-30
-updated: 2026-11-21
+updated: 2026-12-26
 keywords:
   - bot vinted gratis
   - bot vinted telegram
@@ -23,9 +23,24 @@ faq:
     a: "Este no. Comprar automáticamente necesita tu cuenta con la sesión iniciada, y de ahí vienen las restricciones de cuentas. vinted-bot pone un botón de compra en cada alerta, así la compra la haces tú."
 ---
 
-Sí, puedes tener un bot de Vinted gratis. vinted-bot es una aplicación gratuita y de código abierto que vigila tus búsquedas de Vinted y te envía cada artículo nuevo a Telegram, Discord o el móvil, con el precio que pagarías de verdad. Funciona en tu propio ordenador en lugar del servidor de otra persona, por eso no cuesta nada.
+Un bot de Vinted gratis basta si quieres alertas y tienes un ordenador que se queda encendido. Pagar compensa si no quieres instalar nada, o si quieres comprar automáticamente y aceptas el riesgo para tu cuenta.
 
-A continuación: qué se suele entender por "bot de Vinted", qué opciones gratuitas hay, cómo montarlo en unos diez minutos y qué límites conviene conocer antes de fiarte de él.
+vinted-bot es una aplicación gratuita y de código abierto que vigila tus búsquedas de Vinted y te envía cada artículo nuevo a Telegram, Discord o el móvil, con el precio que pagarías de verdad. Funciona en tu propio ordenador en lugar del servidor de otra persona, por eso no cuesta nada.
+
+## ¿Gratis o de pago?
+
+|  | Gratis (vinted-bot) | Servicio de pago |
+|---|---|---|
+| Precio | Gratis | Unos 5 a 30 € al mes por las alertas, más con compra automática |
+| Búsquedas | Sin límite | A menudo limitadas en los planes baratos |
+| Límite de precio con protección al comprador | Sí | Rara vez |
+| Funciona en | Tu ordenador, que debe seguir encendido | Sus servidores |
+| Compra automática | No | En los planes más caros, con tu cuenta de Vinted |
+| Código a la vista | Sí, código abierto | No |
+
+Si tienes un ordenador encendido buena parte del día, o una Raspberry Pi o un NAS, la opción gratuita hace lo mismo que un servicio de alertas de 5 a 30 euros al mes. Si no tienes nada que se quede encendido y no quieres instalar nada, un servicio de pago es una opción razonable, porque funciona en sus servidores. En ese caso, elige uno que no te pida tu cuenta de Vinted.
+
+Para configurar bien las alertas, también las de la propia Vinted, mira [cómo crear una alerta en Vinted](/guides/crear-alerta-vinted/).
 
 ## Qué significa "bot de Vinted"
 
@@ -98,9 +113,3 @@ Vinted pone más trabas a algunas direcciones de centros de datos y VPN que a la
 ### No compra por ti
 
 A propósito. Comprar automáticamente necesita tu cuenta con la sesión iniciada, y así es como se restringen cuentas. Las condiciones de Vinted prohíben el acceso automatizado: un bot que no inicia sesión no tiene ninguna cuenta que perder; uno que compra por ti, sí.
-
-## ¿Gratis o de pago?
-
-Si tienes un ordenador encendido buena parte del día, o una Raspberry Pi o un NAS, la opción gratuita hace lo mismo que un servicio de alertas de 5 a 30 euros al mes. Si no tienes nada que se quede encendido y no quieres instalar nada, un servicio de pago es una opción razonable, porque funciona en sus servidores. En ese caso, elige uno que no te pida tu cuenta de Vinted.
-
-Para configurar bien las alertas, también las de la propia Vinted, mira [cómo crear una alerta en Vinted](/guides/crear-alerta-vinted/).

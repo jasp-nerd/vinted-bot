@@ -22,7 +22,7 @@ no Vinted account and no monthly fee, where paid Vinted bots charge €5 to €3
 [![Python 3.13+](https://img.shields.io/badge/python-3.13+-3776AB?logo=python&logoColor=white)](https://www.python.org/)
 [![MIT](https://img.shields.io/badge/license-MIT-green)](https://github.com/jasp-nerd/vinted-bot/blob/main/LICENSE)
 
-**[Install](#install)** · **[Let an AI help](#let-an-ai-walk-you-through-it)** · [Website](https://vinted-bot.jaspnerd.dev) · [Docs](#docs) · [Report a problem](https://github.com/jasp-nerd/vinted-bot/issues/new/choose)
+**[Install](#install)** · **[Let an AI help](#let-an-ai-walk-you-through-it)** · [Website](https://vinted-bot.jaspnerd.dev) · [Step-by-step install](https://vinted-bot.jaspnerd.dev/install/) · [Docs](#docs) · [Report a problem](https://github.com/jasp-nerd/vinted-bot/issues/new/choose)
 
 <img src="https://raw.githubusercontent.com/jasp-nerd/vinted-bot/main/docs/media/dashboard.png" width="820" alt="The dashboard: a band showing which searches are being watched and how each is doing, then new finds as photo cards with the price including fees, deal badges and the search that found them">
 

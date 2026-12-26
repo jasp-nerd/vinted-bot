@@ -86,7 +86,7 @@ It also fixes a few things Vinted's saved searches don't do:
 
 ### What it can't fix
 
-It can't see a listing before Vinted's search does. New items appear in search about 15 to 30 seconds after upload, and that applies to every tool. vinted-bot checks every 5 seconds and skips the two-minute cache Vinted puts on searches, so you'll usually hear about a listing 15 to 35 seconds after it goes up, which is a lot better than a notification that never comes, but not a guarantee you'll be first. [Why you're never first on Vinted](/guides/why-youre-never-first-on-vinted/) explains the race.
+It can't see a listing before Vinted's search does. New items appear in search about 15 to 30 seconds after upload, and that applies to every tool. vinted-bot checks every 5 seconds and skips the two-minute cache Vinted puts on searches, so you'll usually hear about a listing 15 to 35 seconds after it goes up, which is a lot better than a notification that never comes, but not a guarantee you'll be first. [How to be first more often](/guides/get-notified-new-listings-vinted/#how-to-be-first-more-often) explains the race.
 
 It also runs on your computer, so alerts only arrive while that computer is on and awake. A Raspberry Pi or an old laptop left plugged in solves that.
 
@@ -96,4 +96,4 @@ It also runs on your computer, so alerts only arrive while that computer is on a
 - Phone allows Vinted notifications, Focus and summaries don't hold them back, battery optimisation off for Vinted.
 - Logged in, app updated.
 - Saved search re-checked after the 2026 changes: brands, filters, sort order.
-- Still unreliable: use an external alert. Setup guides for [Discord](/guides/vinted-discord-alerts-webhook/) and [Telegram](/guides/vinted-telegram-alerts/), or start with the [free Vinted bot guide](/guides/free-vinted-bot/).
+- Still unreliable: use an external alert. Setup guides for [Discord](/guides/vinted-discord-alerts-webhook/) and [Telegram](/guides/vinted-telegram-alerts/), or start by [installing vinted-bot](/install/).

@@ -1,5 +1,6 @@
 """Check that every internal link, image, script, hreflang and canonical in site/dist resolves
-to a built file, and that #fragments point at an element that exists. Run after building:
+to a built file, that #fragments point at an element that exists, and that the Markdown pages
+and llms.txt files link to pages that exist too. Run after building:
 
     python3 site/check_links.py
 """
@@ -16,6 +17,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from siteconfig import BASE_URL as BASE
 
 DIST = Path(__file__).resolve().parent / "dist"
+# Answered by nginx itself (deploy/site/nginx.conf), so there is no file.
+REDIRECTS = {"/install.sh", "/install.ps1"}
 
 
 class Page(HTMLParser):
@@ -58,6 +61,8 @@ def main() -> int:
             if f"{u.scheme}://{u.netloc}" != BASE:
                 continue
             checked += 1
+            if u.path in REDIRECTS:
+                continue
             f = target_file(u.path)
             if not f.exists():
                 problems.append(f"{url}: {ref} -> missing")
@@ -72,6 +77,16 @@ def main() -> int:
         checked += 1
         if not target_file(urlparse(loc).path).exists():
             problems.append(f"sitemap.xml: {loc} -> missing")
+    # What AI assistants read: every address on this site in the text versions.
+    texts = [*DIST.rglob("*.md"), DIST / "llms.txt", DIST / "llms-full.txt", DIST / "robots.txt"]
+    for f in texts:
+        for ref in re.findall(re.escape(BASE) + r"(/[^\s)>\"'`|]*)", f.read_text("utf-8")):
+            checked += 1
+            path = urlparse(ref).path.rstrip(".,")
+            if path not in REDIRECTS and not target_file(path).exists():
+                problems.append(f"{f.relative_to(DIST)}: {ref} -> missing")
+        if left := re.search(r"\{\{\w+\}\}", f.read_text("utf-8")):
+            problems.append(f"{f.relative_to(DIST)}: {left.group(0)} was never filled in")
     for p in problems:
         print(p)
     print(f"{checked} internal references in {len(pages)} pages checked, {len(problems)} problems")

@@ -1,18 +1,21 @@
 {% extends "base.html" %}
+{%- import "_ui.html" as ui with context %}
 {% block main %}
-<div class="wrap" style="padding-block: 48px 96px;">
-  <div class="field field--teal closer" style="max-width: 760px; margin-inline: auto;">
-    <div class="closer__text">
-      <h1 class="h2">{{ t.notfound.h1 }}</h1>
-      <p class="lead" style="color: var(--field-ink)">{{ t.notfound.text }}</p>
-      <div class="btn-row">
-        <a class="btn btn--primary" href="{{ prefix }}">{{ t.notfound.back }}</a>
-        {%- if guides_url %}
-        <a class="btn btn--secondary" href="{{ guides_url }}">{{ t.footer.guides }}</a>
-        {%- endif %}
+<section class="sec hero hero--404">
+  <div class="hero__grid" aria-hidden="true"></div>
+  <div class="wrap">
+    <div class="rails">
+      <span class="xh xh--l lit" aria-hidden="true"></span><span class="xh xh--r" aria-hidden="true"></span>
+      <div class="hero__head">
+        <img src="/assets/img/mags-wave.webp" width="287" height="400" alt="">
+        <h1 class="h1">{{ t.notfound.h1 }}</h1>
+        <p class="lead">{{ t.notfound.text }}</p>
+        <div class="btns">
+          <a class="btn btn--brand btn--lg" href="{{ prefix }}">{{ t.notfound.back }}</a>
+          <a class="btn btn--line btn--lg" href="{{ guides_url }}">{{ t.footer.guides }}</a>
+        </div>
       </div>
     </div>
-    <img src="/assets/img/mags-wave.webp" width="287" height="400" alt="" style="width: 160px;">
   </div>
-</div>
+</section>
 {% endblock %}

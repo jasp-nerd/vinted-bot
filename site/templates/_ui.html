@@ -1,0 +1,87 @@
+{#- Small pieces every template shares. Import "with context": they use `icons` and `logo`. -#}
+{% macro icon(name, size=16) %}<svg class="i" width="{{ size }}" height="{{ size }}" aria-hidden="true"><use href="{{ icons }}#i-{{ name }}"></use></svg>{% endmacro %}
+
+{#- A band between the page's two rails, with a + where the hairline meets them; `lit` is the
+    one in teal. -#}
+{% macro section(id=None, lit='left', cls='', inner='', label=None) %}
+<section class="sec {{ cls }}"{% if id %} id="{{ id }}"{% endif %}{% if label %} aria-labelledby="{{ label }}"{% endif %}>
+  <div class="wrap">
+    <div class="rails {{ inner }}">
+      <span class="xh xh--l{{ ' lit' if lit == 'left' }}" aria-hidden="true"></span><span class="xh xh--r{{ ' lit' if lit == 'right' }}" aria-hidden="true"></span>
+{{ caller() }}
+    </div>
+  </div>
+</section>
+{% endmacro %}
+
+{% macro copybtn(label, target='', event='') %}<button class="copy" type="button" data-copy="{{ target }}"{% if event %} data-umami-event="{{ event }}"{% endif %}><span class="copy__i">{{ icon('copy', 15) }}{{ icon('check', 15) }}</span><span data-label>{{ label }}</span></button>{% endmacro %}
+
+{% macro code(text, event='') %}<div class="code"><pre><code>{{ text }}</code></pre>{{ copybtn(t.install['copy'], '', event) }}</div>{% endmacro %}
+
+{#- An AI app's address with the instructions filled in: the coding agents get the short prompt
+    that has them do it, the chats the long one that has them explain it. -#}
+{% macro ai_link(ai, where) %}href="{{ ai.url }}{{ (t.ai.agent_prompt if ai.does else t.ai.prompt)|q }}" rel="noopener" data-ai="{{ ai.name }}" data-prompt="{{ '#agent-prompt' if ai.does else '#chat-prompt' }}" data-umami-event="open-{{ ai.logo }}" data-umami-event-where="{{ where }}"{% endmacro %}
+
+{#- Shown after a click on one of them, next to where it was clicked. -#}
+{% macro opened() %}<p class="opened" data-opened data-text="{{ t.ai.opened|a }}" hidden></p>{% endmacro %}
+
+{#- "Set up with your AI": a menu with every assistant, all drawn alike. -#}
+{% macro ai_menu(where, up=False) %}
+<details class="menu ai-menu{{ ' menu--up' if up }}" data-menu>
+  <summary class="btn btn--ink btn--lg">{{ icon('sparkles', 18) }}{{ t.hero.ai_btn }}<span class="ai-menu__v">{{ icon('chevron-down') }}</span></summary>
+  <div class="menu__pop">
+    {%- for group in (True, False) %}
+    <p{% if group %} data-desktop{% endif %}>{{ t.ai.does if group else t.ai.talks }}</p>
+    {%- for ai in ais if ai.does == group %}
+    <a {{ ai_link(ai, where) }}{% if group %} data-desktop{% endif %}>{{ logo(ai.logo, 18) }}{{ ai.name }}</a>
+    {%- endfor %}
+    {%- endfor %}
+  </div>
+</details>
+{% endmacro %}
+
+{#- The same assistants as one row of tiles. -#}
+{% macro ai_picker(where) %}
+<div class="ais" data-ais>
+  {%- for group in (True, False) %}
+  <div class="ais__group"{% if group %} data-desktop{% endif %}>
+    <p>{{ t.ai.does if group else t.ai.talks }}</p>
+    <ul class="cells">
+      {%- for ai in ais if ai.does == group %}
+      <li><a {{ ai_link(ai, where) }}>{{ logo(ai.logo, 34) }}<b>{{ ai.name }}</b></a></li>
+      {%- endfor %}
+    </ul>
+  </div>
+  {%- endfor %}
+</div>
+<pre id="agent-prompt" hidden>{{ t.ai.agent_prompt }}</pre>
+<pre id="chat-prompt" hidden>{{ t.ai.prompt }}</pre>
+{{ opened() }}
+<div class="ais__foot">
+  {{ copybtn(t.ai.copy_prompt, '#agent-prompt', 'copy-ai-prompt') }}
+  <p class="small">{{ t.ai.fine }}</p>
+</div>
+{% endmacro %}
+
+{#- A guide's picture: its topic's colour, dots, a dashed route, and what it's about on tiles. -#}
+{% macro cover(g, big=False) %}
+{%- set c = covers[g.key] %}
+<div class="cover cover--{{ c.tone }}{{ ' cover--big' if big }}" aria-hidden="true">
+  <svg class="cover__route" viewBox="0 0 160 90" preserveAspectRatio="none"><path d="M-4 74H38a10 10 0 0 0 10-10V54a10 10 0 0 1 10-10H102a10 10 0 0 0 10-10V24a10 10 0 0 1 10-10H164" /></svg>
+  {%- for kind, what in c.tiles %}
+  <span class="cover__tile cover__tile--{{ kind }}">{% if kind == 'logo' %}{{ logo(what, 32) }}{% elif kind == 'icon' %}{{ icon(what, 32) }}{% else %}<img src="/assets/img/demo/{{ what }}.webp" width="240" height="360" alt="" loading="lazy">{% endif %}</span>
+  {%- endfor %}
+</div>
+{% endmacro %}
+
+{% macro guide_card(g, level=2) %}
+<a class="cell cell--guide" href="{{ g.path }}">{{ cover(g) }}<h{{ level }} class="h3">{{ g.title }}</h{{ level }}><p>{{ g.summary }}</p></a>
+{% endmacro %}
+
+{% macro faq(items) %}
+<div class="faq">
+  {%- for item in items %}
+  <details{% if loop.first %} open{% endif %}><summary>{{ item.q }}</summary><div class="faq__a">{{ item.a }}</div></details>
+  {%- endfor %}
+</div>
+{% endmacro %}

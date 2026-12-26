@@ -96,4 +96,4 @@ Si vous cherchez quelque chose de précis (un manteau à votre taille, une paire
 
 Si vous revendez de l'électronique bradée ou des vêtements très demandés, les alertes aident mais ne gagneront pas toutes les courses. L'achat automatique peut le faire, mais vous payez cher et vous misez votre compte. Lisez [bot Vinted : légal, interdit, risque de ban ?](/guides/bot-vinted-legal-ban/) avant de décider, et [achat-revente sur Vinted](/guides/achat-revente-vinted/) pour le calcul des marges.
 
-Pour comparer les outils, [meilleur bot Vinted gratuit ou payant](/guides/meilleur-bot-vinted-gratuit/) présente les catégories et les prix, sans classement. Et pour installer directement la version gratuite, suivez le [guide du bot Vinted gratuit](/guides/bot-vinted-gratuit/).
+Pour comparer les outils, [meilleur bot Vinted gratuit ou payant](/guides/meilleur-bot-vinted-gratuit/) présente les catégories et les prix, sans classement. Et pour installer directement la version gratuite, suivez le [guide d'installation](/fr/install/).

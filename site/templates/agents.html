@@ -1,0 +1,41 @@
+{% extends "base.html" %}
+{%- import "_ui.html" as ui with context %}
+{% block main %}
+<section class="sec hero hero--agents">
+  <div class="hero__grid" aria-hidden="true"></div>
+  <div class="wrap">
+    <div class="rails">
+      <span class="xh xh--l lit" aria-hidden="true"></span><span class="xh xh--r" aria-hidden="true"></span>
+      <div class="hero__head">
+        <h1 class="h0">Let your <mark>AI</mark> <br>set it up.</h1>
+        <p class="lead">{{ t.ai.lead }}</p>
+      </div>
+      <div class="agents-pick" data-hero>{{ ui.ai_picker('agents') }}</div>
+    </div>
+  </div>
+</section>
+
+{% call ui.section('steps', 'right', inner='rails--flush', label='steps-title') %}
+<h2 class="h2 mid" id="steps-title">What it does for you</h2>
+<ol class="cells three">
+  {%- for h, p in [('Installs the app', 'It runs on your computer and starts by itself.'), ('Asks two things', 'What you want from Vinted, and where to send it.'), ('Sends a test', 'You see it arrive. New listings follow from then on.')] %}
+  <li class="cell cell--num"><span class="num">{{ loop.index }}</span><h3 class="h3">{{ h }}</h3><p>{{ p }}</p></li>
+  {%- endfor %}
+</ol>
+{% endcall %}
+
+{% call ui.section('developers', 'left', cls='paper', label='dev-title') %}
+<div class="split split--faq">
+  <div>
+    <h2 class="h2" id="dev-title">For developers</h2>
+    <p class="lead">Run it from a script, or send finds to your own code.</p>
+    <p class="small">Your agent reads all of this in <a href="/agents.md">agents.md</a>. Every page here has a Markdown version too.</p>
+  </div>
+  <div class="faq">
+    {%- for s in sections if s.slug != 'setup' %}
+    <details id="{{ s.slug }}"><summary>{{ s.title }}</summary><div class="prose">{{ s.html }}</div></details>
+    {%- endfor %}
+  </div>
+</div>
+{% endcall %}
+{% endblock %}

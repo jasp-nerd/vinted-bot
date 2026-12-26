@@ -1,10 +1,10 @@
 ---
-title: "Vinted Bot kostenlos: Benachrichtigung bei neuen Artikeln ohne Abo"
-description: "Vinted Bot kostenlos: neue Artikel deiner Suchen per Discord, Telegram oder aufs Handy. Open Source, ohne Abo, ohne Werbung. Einrichtung und Grenzen."
+title: "Vinted Bot kostenlos oder bezahlt: der ehrliche Vergleich"
+description: "Vinted Bot kostenlos oder bezahlt? Was ein kostenloser Bot kann, was bezahlte Bots im Monat kosten und wann sich das Bezahlen lohnt."
 slug: vinted-bot-kostenlos
-key: free-bot
+key: free-vs-paid
 date: 2026-10-30
-updated: 2026-11-21
+updated: 2026-12-26
 keywords:
   - vinted bot kostenlos
   - vinted snipe bot kostenlos
@@ -23,9 +23,22 @@ faq:
     a: "Dieser nicht. Automatisches Kaufen braucht dein angemeldetes Konto, und daher kommen Kontosperren. vinted-bot legt stattdessen einen Kaufen-Button in jede Benachrichtigung, der Kauf bleibt bei dir."
 ---
 
-Ja, einen Vinted Bot gibt es kostenlos. vinted-bot ist eine kostenlose Open-Source-App, die deine Vinted-Suchen beobachtet und jeden neuen Artikel an Discord, Telegram oder dein Handy schickt, mit dem Preis, den du wirklich zahlst. Sie läuft auf deinem eigenen Rechner statt auf fremden Servern. Deshalb kostet sie nichts.
+Ein kostenloser Vinted Bot reicht, wenn du Benachrichtigungen willst und einen Rechner hast, der an bleibt. Bezahlen lohnt sich, wenn du nichts installieren willst, oder wenn du automatisch kaufen möchtest und das Risiko für dein Konto trägst.
 
-Hier steht, was mit "Vinted Bot" meistens gemeint ist, welche kostenlosen Wege es gibt, wie du in etwa zehn Minuten startest und welche Grenzen du kennen solltest.
+vinted-bot ist eine kostenlose Open-Source-App, die deine Vinted-Suchen beobachtet und jeden neuen Artikel an Discord, Telegram oder dein Handy schickt, mit dem Preis, den du wirklich zahlst. Sie läuft auf deinem eigenen Rechner statt auf fremden Servern. Deshalb kostet sie nichts.
+
+## Kostenlos oder bezahlt?
+
+|  | Kostenlos (vinted-bot) | Bezahlter Dienst |
+|---|---|---|
+| Preis | Kostenlos | Etwa 5 bis 30 € im Monat für Benachrichtigungen, mehr mit Autobuy |
+| Suchen | Unbegrenzt | In kleinen Tarifen oft begrenzt |
+| Preisgrenze mit Käuferschutz | Ja | Selten |
+| Läuft auf | Deinem Rechner, der an bleiben muss | Deren Servern |
+| Automatisch kaufen | Nein | In teureren Tarifen, mit deinem Vinted-Login |
+| Code einsehbar | Ja, Open Source | Nein |
+
+Hast du einen Rechner, der die meiste Zeit läuft, oder einen Pi oder ein NAS, dann macht die kostenlose Lösung dasselbe wie ein Benachrichtigungsdienst für 5 bis 30 € im Monat. Hast du nichts, was eingeschaltet bleibt, und willst nichts installieren, ist ein bezahlter Dienst eine faire Wahl, weil er auf dessen Servern läuft. Achte dann darauf, dass er keinen Vinted-Login verlangt. Wie du ganz ohne Tool und mit Bordmitteln an Benachrichtigungen kommst, steht in [Vinted Benachrichtigung bei neuen Artikeln](/guides/vinted-benachrichtigung-neue-artikel/).
 
 ## Was mit "Vinted Bot" gemeint ist
 
@@ -98,7 +111,3 @@ Vinted prüft Rechenzentrums- und VPN-Adressen deutlich strenger als normale Ans
 ### Es kauft nicht für dich
 
 Das ist Absicht. Automatisches Kaufen braucht dein angemeldetes Konto, und genau so werden Konten gesperrt. Mehr dazu in [Ist ein Vinted Bot erlaubt?](/guides/vinted-bot-erlaubt/).
-
-## Kostenlos oder bezahlt?
-
-Hast du einen Rechner, der die meiste Zeit läuft, oder einen Pi oder ein NAS, dann macht die kostenlose Lösung dasselbe wie ein Benachrichtigungsdienst für 5 bis 30 € im Monat. Hast du nichts, was eingeschaltet bleibt, und willst nichts installieren, ist ein bezahlter Dienst eine faire Wahl, weil er auf dessen Servern läuft. Achte dann darauf, dass er keinen Vinted-Login verlangt. Wie du ganz ohne Tool und mit Bordmitteln an Benachrichtigungen kommst, steht in [Vinted Benachrichtigung bei neuen Artikeln](/guides/vinted-benachrichtigung-neue-artikel/).

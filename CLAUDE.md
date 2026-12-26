@@ -15,8 +15,8 @@ never opened a terminal.
 - **Reliable.** An alert is written before it is sent, so a crash never loses or duplicates one.
 - **Anyone can set it up.** One-line installers and a setup wizard; everything a normal user
   needs is done in the dashboard, never by editing files.
-- **Looks like it belongs next to Vinted.** Vinted's colours and calm layout, with Mags the
-  magpie as mascot. Copy is plain and friendly: no emoji, no hype.
+- **Looks like it belongs next to Vinted.** Vinted's colours and calm layout. Mags the magpie is
+  the mascot in the app; on the website it's only the icon and a small wave. Copy is plain and friendly: no emoji, no hype.
 
 ## How the code is organised
 

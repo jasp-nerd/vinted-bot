@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+{%- import "_ui.html" as ui with context %}
+{% block main %}
+{%- set P = t.install_page %}
+{% call ui.section(None, 'right', cls='top') %}
+<div class="mid">
+{% include "_crumbs.html" %}
+<h1 class="h1">{{ P.h1 }}</h1>
+<p class="lead">{{ P.lead }}</p>
+</div>
+<div class="install-page">{% set full = True %}{% include "_installer.html" %}</div>
+<p class="small mid">{{ t.install.aside_fine }}</p>
+{% endcall %}
+
+{% call ui.section('next', 'left', inner='rails--flush', label='next-title') %}
+<h2 class="h2 mid" id="next-title">{{ P.next_title }}</h2>
+<ol class="cells three">
+  {%- for s in P.next %}
+  <li class="cell cell--num"><span class="num">{{ loop.index }}</span><h3 class="h3">{{ s.h }}</h3><p>{{ s.t }}</p></li>
+  {%- endfor %}
+</ol>
+{% endcall %}
+
+{% call ui.section('always-on', 'right', cls='paper', label='on-title') %}
+<div class="split split--faq">
+  <h2 class="h2" id="on-title">{{ P.on_title }}</h2>
+  <ul class="rows">
+    {%- for s, ic in zip(P.on, ['monitor', 'laptop', 'server']) %}
+    <li><span class="tile">{{ ui.icon(ic, 20) }}</span><div><h3>{{ s.h }}</h3><p>{{ s.t }}</p></div></li>
+    {%- endfor %}
+  </ul>
+</div>
+{% endcall %}
+
+{% call ui.section('ai', 'left', label='ai-title') %}
+{% include "_ai.html" %}
+{% endcall %}
+{% endblock %}

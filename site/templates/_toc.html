@@ -1,0 +1,11 @@
+{#- "On this page", beside a guide or a doc with at least three headings. -#}
+{%- if toc|length >= 3 %}
+<nav class="toc" aria-labelledby="toc-title" data-toc>
+  <p id="toc-title">{{ t.guides.on_this_page }}</p>
+  <ol>
+    {%- for h in toc %}
+    <li><a href="#{{ h.id }}">{{ h.name }}</a></li>
+    {%- endfor %}
+  </ol>
+</nav>
+{%- endif %}

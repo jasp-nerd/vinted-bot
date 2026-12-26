@@ -1,11 +1,8 @@
-<aside class="cta-box" aria-label="{{ t.install_cta.title|a }}">
-  <div class="cta-box__text">
-    <p class="cta-box__title">{{ t.install_cta.title }}</p>
-    <p>{{ t.install_cta.text }}</p>
-    <div class="btn-row">
-      <a class="btn btn--primary" href="{{ prefix }}#install"><svg class="i" aria-hidden="true"><use href="{{ icons }}#i-arrow-right"></use></svg>{{ t.install_cta.button }}</a>
-      <a class="link-arrow" href="{{ prefix }}#ai">{{ t.install_cta.ai }}</a>
-    </div>
+<aside class="cta" aria-label="{{ t.install_cta.title|a }}">
+  <p class="h3">{{ t.install_cta.title }}</p>
+  <p>{{ t.install_cta.text }}</p>
+  <div class="btns">
+    <a class="btn btn--brand" href="{{ prefix }}install/" data-umami-event="install-cta" data-umami-event-where="article">{{ t.install_cta.button }}</a>
+    <a class="more-link" href="{{ prefix }}#ai">{{ t.install_cta.ai }} <span class="nudge" aria-hidden="true">→</span></a>
   </div>
-  <img src="/assets/img/mags-cheer.webp" width="346" height="400" alt="" loading="lazy">
 </aside>
