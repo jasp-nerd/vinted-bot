@@ -188,7 +188,7 @@ def test_message_opens_a_new_conversation_with_the_seller() -> None:
 
 
 def search_entry(item_id: int) -> dict[str, Any]:
-    entries = recorded("catalogue_fr.json")["items"]
+    entries: list[dict[str, Any]] = recorded("catalogue_fr.json")["items"]
     return next(entry for entry in entries if entry["id"] == item_id)
 
 

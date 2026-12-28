@@ -57,7 +57,8 @@ def uv_install(tmp_path: Path, **kwargs: Any) -> Install:
     uv = tmp_path / "uv"
     uv.write_text("#!/bin/sh\nexit 1\n")
     uv.chmod(0o755)
-    return Install(kind=InstallKind.UV_TOOL, tool=uv, **({"supervisor": "launchd"} | kwargs))
+    options: dict[str, Any] = {"supervisor": "launchd"} | kwargs
+    return Install(kind=InstallKind.UV_TOOL, tool=uv, **options)
 
 
 @pytest.fixture
