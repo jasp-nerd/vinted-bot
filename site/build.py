@@ -9,7 +9,8 @@ Sources:
   site/content/agents/         the reference on /agents/, one Markdown file per section
   site/assets/                 CSS, JS, fonts, images; CSS, JS, fonts and the icon sprite get a
                                content hash in their file name so they can be cached for a year
-  site/static/                 files served from the root as they are (favicons, IndexNow key)
+  site/static/                 files served from the root as they are (favicons, IndexNow key, Google's
+                               proof of ownership)
   ../llms.txt, CHANGELOG.md, docs/*.md   copied or rendered from the repo
 
 Every page also gets a Markdown version next to it (index.md, see mdtwin.py), and llms-full.txt
@@ -65,7 +66,6 @@ sys.path.insert(0, str(SITE))
 import mdtwin
 from siteconfig import (
     BASE_URL,
-    GOOGLE_SITE_VERIFICATION,
     HOST,
     KO_FI,
     NAME,
@@ -452,7 +452,6 @@ class Site:
             host=HOST,
             umami_script=UMAMI_SCRIPT,
             umami_website_id=UMAMI_WEBSITE_ID,
-            google_site_verification=GOOGLE_SITE_VERIFICATION,
         )
 
     # ── content discovery ──
