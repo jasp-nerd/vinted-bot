@@ -231,3 +231,8 @@ def test_search_goes_to_the_api_host_of_the_country_site() -> None:
 
 def test_the_us_site_keeps_www_in_its_api_host() -> None:
     assert urls.catalog_endpoint("com") == "https://api.www.vinted.com/svc-catalogue/items"
+
+
+def test_a_link_with_a_stray_bracket_is_explained() -> None:
+    with pytest.raises(urls.InvalidSearchURLError, match="damaged"):
+        urls.normalise_search_url("https://www.vinted.fr]/catalog?search_text=a")
