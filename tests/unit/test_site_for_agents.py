@@ -39,7 +39,7 @@ def test_the_agent_docs_only_name_watch_options_that_exist(option: str) -> None:
 def test_every_language_sends_coding_agents_to_the_setup_steps(texts: Path) -> None:
     prompt = json.loads(texts.read_text(encoding="utf-8"))["ai"]["agent_prompt"]
 
-    assert "https://vinted-bot.jaspnerd.dev/agents.md" in prompt
+    assert "https://vinted.now/agents.md" in prompt
     assert len(prompt) < 5000, "Claude Code ignores a link with a longer prompt"
 
 
@@ -48,7 +48,7 @@ def test_page_text_becomes_plain_markdown(monkeypatch: pytest.MonkeyPatch) -> No
     mdtwin = importlib.import_module("mdtwin")
 
     assert mdtwin.md('<p>A <strong>b</strong></p><p><a href="/x/">c &amp; d</a></p>') == (
-        "A **b**\n\n[c & d](https://vinted-bot.jaspnerd.dev/x/)"
+        "A **b**\n\n[c & d](https://vinted.now/x/)"
     )
     with pytest.raises(ValueError, match="no Markdown for <table>"):
         mdtwin.md("<table>")

@@ -4,7 +4,7 @@ indexnow.py and make_og.py all read from here, so a move to another host or repo
 from urllib.parse import urlparse
 
 NAME = "vinted-bot"
-BASE_URL = "https://vinted-bot.jaspnerd.dev"
+BASE_URL = "https://vinted.now"
 HOST = urlparse(BASE_URL).netloc
 REPO = "https://github.com/jasp-nerd/vinted-bot"
 REPO_BLOB = f"{REPO}/blob/main"
@@ -20,8 +20,6 @@ def tracked(url: str, campaign: str) -> str:
     return f"{url}?utm_source={HOST}&utm_medium=site&utm_campaign={campaign}"
 
 
-# Google Search Console ownership check (HTML tag method).
-GOOGLE_SITE_VERIFICATION = "yChsP16tHi1XLf1-EY9hMxyY4OE3GFXmSheJnLbx9TE"
 # Visit counts on the owner's self-hosted Umami: cookieless, no personal data. The script
 # only reports from HOST, so local builds and previews stay out of the numbers.
 UMAMI_SCRIPT = "https://stats.jaspnerd.dev/script.js"

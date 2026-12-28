@@ -205,7 +205,7 @@
     ],
     "does": "Installiert ihn für dich",
     "talks": "Führt dich Schritt für Schritt",
-    "agent_prompt": "Richte vinted-bot auf diesem Computer für mich ein. Folge den Schritten in https://vinted-bot.jaspnerd.dev/agents.md und antworte auf Deutsch.",
+    "agent_prompt": "Richte vinted-bot auf diesem Computer für mich ein. Folge den Schritten in https://vinted.now/agents.md und antworte auf Deutsch.",
     "opened": "Die Anleitung ist auch kopiert. Falls {app} nicht aufgeht oder leer bleibt, füg sie dort ein.",
     "name": "Deine KI"
   },

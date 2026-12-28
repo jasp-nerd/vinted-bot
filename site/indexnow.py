@@ -4,7 +4,7 @@ Google doesn't use IndexNow; it reads the sitemap. Run after a deploy:
     python3 site/indexnow.py            # every URL in the built sitemap
     python3 site/indexnow.py --dry-run  # print what would be sent
 
-The key is the file site/static/<key>.txt, served at https://vinted-bot.jaspnerd.dev/<key>.txt
+The key is the file site/static/<key>.txt, served at https://vinted.now/<key>.txt
 (the host comes from site/siteconfig.py).
 Make sure that URL answers with the key before pinging, or the ping is ignored.
 """
