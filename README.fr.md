@@ -21,7 +21,7 @@ sur votre ordinateur, sans compte Vinted ni abonnement, là où les bots Vinted 
 [![Python 3.13+](https://img.shields.io/badge/python-3.13+-3776AB?logo=python&logoColor=white)](https://www.python.org/)
 [![MIT](https://img.shields.io/badge/licence-MIT-green)](https://github.com/jasp-nerd/vinted-bot/blob/main/LICENSE)
 
-**[Installer](#installer)** · **[Se faire aider par une IA](#se-faire-guider-par-une-ia)** · [Site web](https://vinted-bot.jaspnerd.dev) · [Documentation](#documentation) · [Signaler un problème](https://github.com/jasp-nerd/vinted-bot/issues/new/choose)
+**[Installer](#installer)** · **[Se faire aider par une IA](#se-faire-guider-par-une-ia)** · [Site web](https://vinted.now) · [Documentation](#documentation) · [Signaler un problème](https://github.com/jasp-nerd/vinted-bot/issues/new/choose)
 
 <img src="https://raw.githubusercontent.com/jasp-nerd/vinted-bot/main/docs/media/dashboard.png" width="820" alt="Le tableau de bord : un bandeau qui montre les recherches surveillées et l'état de chacune, puis les nouvelles trouvailles en fiches photo avec le prix frais compris, les badges de bonne affaire et la recherche qui les a trouvées">
 

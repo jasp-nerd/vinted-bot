@@ -4,7 +4,7 @@ indexnow.py and make_og.py all read from here, so a move to another host or repo
 from urllib.parse import urlparse
 
 NAME = "vinted-bot"
-BASE_URL = "https://vinted-bot.jaspnerd.dev"
+BASE_URL = "https://vinted.now"
 HOST = urlparse(BASE_URL).netloc
 REPO = "https://github.com/jasp-nerd/vinted-bot"
 REPO_BLOB = f"{REPO}/blob/main"

@@ -205,7 +205,7 @@
     ],
     "does": "Instaluje za ciebie",
     "talks": "Prowadzi cię krok po kroku",
-    "agent_prompt": "Zainstaluj i skonfiguruj vinted-bot na tym komputerze za mnie. Wykonaj kroki z https://vinted-bot.jaspnerd.dev/agents.md i odpowiadaj po polsku.",
+    "agent_prompt": "Zainstaluj i skonfiguruj vinted-bot na tym komputerze za mnie. Wykonaj kroki z https://vinted.now/agents.md i odpowiadaj po polsku.",
     "opened": "Instrukcja jest też skopiowana. Jeśli {app} się nie otworzy albo będzie puste, wklej ją tam.",
     "name": "Twoje AI"
   },

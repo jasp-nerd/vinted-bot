@@ -205,7 +205,7 @@
     ],
     "does": "Installeert het voor je",
     "talks": "Helpt je stap voor stap",
-    "agent_prompt": "Installeer vinted-bot op deze computer en stel het voor me in. Volg de stappen in https://vinted-bot.jaspnerd.dev/agents.md en antwoord in het Nederlands.",
+    "agent_prompt": "Installeer vinted-bot op deze computer en stel het voor me in. Volg de stappen in https://vinted.now/agents.md en antwoord in het Nederlands.",
     "opened": "De instructies zijn ook gekopieerd. Gaat {app} niet open of blijft het leeg? Plak ze daar.",
     "name": "Jouw AI"
   },
