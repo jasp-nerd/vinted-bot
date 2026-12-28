@@ -6,6 +6,11 @@ becomes the text of its GitHub release, so write it for the people running the a
 
 ## [Unreleased]
 
+### Fixed
+
+- **A damaged link gets an explanation instead of an error page.** Pasting a Vinted link with
+  a stray square bracket in the site's name now asks you to copy it again.
+
 ## [2.7.2] - 2026-12-17
 
 ### Fixed

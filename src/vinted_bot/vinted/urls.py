@@ -96,7 +96,12 @@ def _host_of(url: str) -> str:
 
 def extract_tld(url: str) -> str:
     """Return the country suffix of a Vinted URL, e.g. 'fr' or 'co.uk'."""
-    host = _host_of(url)
+    try:
+        host = _host_of(url)
+    except ValueError as exc:  # a stray square bracket in the site's name
+        raise InvalidSearchURLError(
+            "that link is damaged. Copy it again from the address bar."
+        ) from exc
     if not host.startswith("vinted."):
         raise InvalidSearchURLError(f"{url!r} is not a vinted.* address")
 
