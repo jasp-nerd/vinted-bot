@@ -6,6 +6,8 @@ becomes the text of its GitHub release, so write it for the people running the a
 
 ## [Unreleased]
 
+## [2.7.3] - 2026-12-28
+
 ### Fixed
 
 - **A damaged link gets an explanation instead of an error page.** Pasting a Vinted link with
@@ -639,7 +641,8 @@ First version, never tagged as a release: polling with a stale-catalog watchdog,
 the total price including buyer protection, Discord, Telegram, ntfy, RSS and webhook
 delivery through a reliable outbox, and a web dashboard.
 
-[Unreleased]: https://github.com/jasp-nerd/vinted-bot/compare/v2.7.2...HEAD
+[Unreleased]: https://github.com/jasp-nerd/vinted-bot/compare/v2.7.3...HEAD
+[2.7.3]: https://github.com/jasp-nerd/vinted-bot/compare/v2.7.2...v2.7.3
 [2.7.2]: https://github.com/jasp-nerd/vinted-bot/compare/v2.7.1...v2.7.2
 [2.7.1]: https://github.com/jasp-nerd/vinted-bot/compare/v2.7.0...v2.7.1
 [2.7.0]: https://github.com/jasp-nerd/vinted-bot/compare/v2.6.0...v2.7.0
